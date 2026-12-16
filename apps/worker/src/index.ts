@@ -1,6 +1,6 @@
 // Worker: procesa outbox_events con reintentos (backoff exponencial, máx. 5 intentos).
 import { and, asc, eq, lte } from "drizzle-orm";
-import { createDb, migrate, orders, outboxEvents } from "@fro/db";
+import { createDb, customers, loyaltyAccounts, migrate, orders, organizations, outboxEvents } from "@fro/db";
 import { ghlUpsertContact, sendWhatsAppText } from "@fro/integrations";
 
 if (!process.env.DATABASE_URL) {
@@ -27,6 +27,22 @@ async function handle(ev: Ev) {
       if (p.to !== "on_the_way") return;
       const [o] = await db.select().from(orders).where(eq(orders.id, String(p.orderId)));
       if (o?.customerPhone) await sendWhatsAppText(o.customerPhone, `Tu pedido #${o.number} va en camino 🛵`);
+      return;
+    }
+    case "loyalty.joined": {
+      const [c] = await db.select().from(customers).where(eq(customers.id, String(p.customerId)));
+      if (!c) return;
+      const r = await ghlUpsertContact({ name: c.name, phone: c.phone, email: c.email, tags: ["smart-card", ...(c.marketingOptIn ? ["acepta-marketing"] : [])] });
+      if (r.contactId) await db.update(customers).set({ ghlContactId: r.contactId }).where(eq(customers.id, c.id));
+      return;
+    }
+    case "loyalty.card_requested": {
+      // Reenvía el enlace de la tarjeta al celular registrado (nunca se muestra en pantalla)
+      const [row] = await db.select({ c: customers, a: loyaltyAccounts, o: organizations }).from(customers)
+        .innerJoin(loyaltyAccounts, eq(loyaltyAccounts.customerId, customers.id))
+        .innerJoin(organizations, eq(organizations.id, customers.organizationId))
+        .where(eq(customers.id, String(p.customerId)));
+      if (row) await sendWhatsAppText(row.c.phone, `Tu tarjeta de ${row.o.name}: ${process.env.APP_URL ?? "http://localhost:3000"}/card/${row.a.cardToken}`);
       return;
     }
     default:

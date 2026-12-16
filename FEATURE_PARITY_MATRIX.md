@@ -25,7 +25,7 @@ Una fila es **Verified** solo con UI + acción + validación + permisos + persis
 | F18 | Menú | Categorías con orden, descripción, horario de disponibilidad, activa | VERIFIED | Frontend complete | Backend complete | Done | Manual |  | Testing |
 | F19 | Menú | Plato: precio, precio tachado, estación, picante, foto, alérgenos, etiquetas, variantes, modificadores, agotado | VERIFIED | Frontend complete | Backend complete | Done | Unit |  | Testing |
 | F20 | Menú | Importar menú con IA desde foto | PARTIALLY VERIFIED | Frontend complete | Backend complete | N/A | Unit (parser) | Sandbox sin llave de IA | Testing |
-| F21 | Trivia | Trivia: banco de preguntas, 5 al azar, premio en puntos, ranking | PARTIALLY VERIFIED | Frontend complete | Backend complete | Done | Unit | Puntos se emiten como evento trivia.won (fidelización = extensión) | Testing |
+| F21 | Trivia | Trivia: banco de preguntas, 5 al azar, premio en puntos, ranking | PARTIALLY VERIFIED | Frontend complete | Backend complete | Done | Unit | Premio se acredita a la Smart Card ligada a la mesa ganadora | Testing |
 | F22 | Reservas | Reservas y lista de espera; sentar en mesa | PARTIALLY VERIFIED | Frontend complete | Backend complete | Done | Unit |  | Testing |
 | F23 | Inventario | Insumos, recetas, proveedores, órdenes de compra que suman stock | VERIFIED | Frontend complete | Backend complete | Done | Unit |  | Verified |
 | F24 | Turnos | Turnos con ausencias, ventana de 2 semanas | VERIFIED | Frontend complete | Backend complete | Done | Manual |  | Testing |
@@ -43,8 +43,8 @@ Una fila es **Verified** solo con UI + acción + validación + permisos + persis
 | F36 | Encabezado | Contador "Pagos por confirmar" y avisos | VERIFIED | Frontend complete | Backend complete | Done | e2e |  | Verified |
 | F37 | Público | Menú público por mesa: pedir, llamar mesero, pedir cuenta, pagar, reseñar | INFERRED | Frontend complete | Backend complete | Done | Unit + e2e |  | Verified |
 | X01 | Extensión | Multi-organización y multi-sucursal | PROPOSED | Backend complete (multi-org/sucursal); selector de sucursal en UI | | | | Extensión PROPOSED | Backend complete |
-| X02 | Extensión | CRM de clientes (etiquetas, notas, historial) | PROPOSED | Not started | | | | Extensión PROPOSED | Not started |
-| X03 | Extensión | Fidelización: tarjeta, puntos, recompensas (la referencia lo muestra como "Avísame") | PROPOSED | Not started (evento trivia.won listo) | | | | Extensión PROPOSED | Not started |
+| X02 | Extensión | CRM de clientes (etiquetas, notas, historial) | PROPOSED | Frontend complete (dentro de Fidelización) | Backend complete | Done | Unit | Clientes con etiquetas, notas, cumpleaños y opt-in; segmentación/importación pendientes | In progress |
+| X03 | Extensión | Fidelización: tarjeta, puntos, recompensas | PROPOSED | Frontend complete | Backend complete | Done | Unit + e2e | Smart Card web con QR; pase de Apple/Google Wallet pendiente | Verified |
 | X04 | Extensión | Agente IA (recepcionista WhatsApp aparece como "aún no disponible") | PROPOSED | Not started | | | | Extensión PROPOSED | Not started |
 | X05 | Extensión | WhatsApp Business Cloud API | PROPOSED | In progress (envío + webhook con firma) | | | | Extensión PROPOSED | In progress |
 | X06 | Extensión | GoHighLevel (contactos, etiquetas, oportunidades, citas) | PROPOSED | In progress (upsert de contacto + webhook con firma) | | | | Extensión PROPOSED | In progress |

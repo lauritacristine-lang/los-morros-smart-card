@@ -15,6 +15,7 @@ export type TableView = {
   table: { number: number; status: string }; brand: Brand; canOrder: boolean; paymentMethods: PM[]; account: Account;
   menu: { categories: { id: string; name: string }[]; products: MenuProduct[]; topProductIds: string[] };
   trivia: { id: string; prizePoints: number; questions: { id: string; question: string; options: string[] }[] } | null;
+  loyalty: { orgSlug: string } | null;
 };
 export type DeliveryView = { brand: Brand; menu: TableView["menu"]; paymentMethods: PM[]; delivery: { fee: number; hours: string | null; zones: string | null } };
 
@@ -90,6 +91,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const [customer, setCustomer] = useState({ channel: "delivery", customerName: "", customerPhone: "", address: "", notes: "" });
   const [doneNumber, setDoneNumber] = useState<number | null>(null);
   const [review, setReview] = useState({ rating: 0, comment: "" });
+  const [cardId, setCardId] = useState("");
   const byId = useMemo(() => new Map(menu.products.map((p) => [p.id, p])), [menu.products]);
   const total = cart.reduce((a, l) => a + lineUnit(byId.get(l.productId)!, l) * l.qty, 0);
   const tv = mode === "table" ? (data as TableView) : null;
@@ -235,6 +237,16 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
                 <div className="grid grid-cols-2 gap-2">
                   <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => request(`${api}/bill`, "POST", {}), "Pediste la cuenta")}>Pedir la cuenta</button>
                   <button className="btn btn-primary" onClick={() => setSheet("pay")}>Pagar</button>
+                </div>
+              )}
+              {tv.loyalty && (
+                <div className="mt-4 rounded-2xl bg-soft p-3">
+                  <p className="text-sm font-semibold">Suma puntos con esta cuenta</p>
+                  <div className="mt-2 flex gap-2">
+                    <input className="input h-9" placeholder="Tu celular o código de tarjeta" value={cardId} onChange={(e) => setCardId(e.target.value)} />
+                    <button className="btn btn-primary btn-sm" disabled={busy || cardId.trim().length < 4} onClick={() => act(async () => { const r = await request<{ linked: number }>(`${api}/loyalty`, "POST", { identifier: cardId.trim() }); toast(r.linked ? "Listo: sumarás puntos al pagar" : "No hay pedidos pendientes por ligar", r.linked ? "success" : "info"); setCardId(""); })}>Sumar</button>
+                  </div>
+                  <a href={`/c/${tv.loyalty.orgSlug}`} target="_blank" rel="noreferrer" className="mt-2 block text-xs underline">¿No tienes tarjeta? Créala gratis</a>
                 </div>
               )}
               <button className="mt-3 w-full text-sm text-muted underline" onClick={() => setSheet("review")}>Calificar el servicio</button>

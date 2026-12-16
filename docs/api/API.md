@@ -25,6 +25,8 @@ Rutas del panel: `/api/v1/{org}/{branch}/<recurso>`; sesión requerida y la sucu
 | Inventario | `/branches/:b/ingredients`, `/suppliers`, `/recipes`, `/purchase-orders`, `POST /purchase-orders/:id/receive` |
 | Turnos | `/branches/:b/shifts` |
 | Trivia | `/branches/:b/trivia/questions`, `POST /branches/:b/trivia/games`, `GET /trivia/games/:id/ranking` |
+| Fidelización | `GET loyalty/stats`, `GET/PATCH loyalty/program`, `loyalty/rewards` (CRUD), `GET/POST loyalty/accounts`, `GET loyalty/accounts/:id`, `POST loyalty/accounts/:id/adjust`, `POST loyalty/accounts/:id/redeem`, `PATCH customers/:id`, `POST orders/:id/loyalty` |
+| Público Smart Card | `GET/POST /public/c/:org` (programa y registro), `GET /public/card/:token`, `POST /public/t/:token/loyalty` |
 | Dashboard | `GET /branches/:b/dashboard?days=7` |
 | Público (token de mesa) | `GET /public/tables/:token`, `POST /public/tables/:token/orders`, `/call-waiter`, `/request-bill`, `/paid`, `/reviews` |
 | Webhooks | `POST /webhooks/whatsapp`, `POST /webhooks/ghl` (firma verificada) |

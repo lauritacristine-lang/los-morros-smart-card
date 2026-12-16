@@ -77,6 +77,7 @@ export async function publicTable(db: DB, token: string) {
     brand, menu, account, trivia,
     paymentMethods: methods.map(({ kind, label, details, url, imageUrl }) => ({ kind, label, details, url, imageUrl })),
     canOrder: ctx.modules.includes("orders") && brand.isOpen,
+    loyalty: ctx.modules.includes("loyalty") ? { orgSlug: ctx.organizationSlug } : null,
   };
 }
 

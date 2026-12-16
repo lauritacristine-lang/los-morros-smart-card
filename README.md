@@ -47,6 +47,9 @@ packages/integrations  IA (Anthropic/OpenAI/sandbox), WhatsApp Cloud API, GoHigh
 docs/                  Auditoría, diseño, arquitectura, API, seguridad
 ```
 
+## Smart Card (fidelización)
+Actívala en **Módulos → Fidelización**. El cliente se registra en `/c/{org}` y recibe su tarjeta digital en `/card/{token}` (con QR). Suma puntos cuando la caja cobra un pedido ligado a su tarjeta (escribiendo su celular o código en Caja, o desde "Mi cuenta" en el menú QR). Las recompensas se canjean desde **Fidelización**. Con GoHighLevel configurado, cada cliente nuevo se sincroniza con la etiqueta `smart-card`.
+
 ## Personalizar la marca
 Cada organización define nombre, logo, portada, color, estilo de carta y bienvenida en **Ajustes → Marca**. Los tokens viven en `apps/web/src/styles/tokens.css`; el color de la organización se inyecta como `--brand-500` y el resto se deriva.
 

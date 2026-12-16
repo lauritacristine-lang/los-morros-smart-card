@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import { Banknote, HandCoins, Wallet } from "lucide-react";
-import { useAction, useApi } from "@/lib/client";
+import { request, useAction, useApi, useApiBase, useShell } from "@/lib/client";
+import { toast } from "@/components/ui/toast";
 import { money, fmtDate } from "@/lib/format";
 import { CHANNEL, ORDER_STATUS, PAY_METHOD } from "@/i18n/es";
 import { Empty, Field, HowItWorks, Kpi, Loading, PageHeader, usePinPrompt } from "@/components/ui/primitives";
@@ -13,8 +14,14 @@ type Closing = { id: string; openedAt: string; closedAt: string; openingCash: nu
 function Charge({ o, cur }: { o: Unpaid; cur: string }) {
   const [method, setMethod] = useState(o.claimedMethod ?? "cash");
   const [discount, setDiscount] = useState("");
+  const [card, setCard] = useState("");
+  const shell = useShell();
+  const base = useApiBase();
+  const loyaltyOn = (shell.modules as string[]).includes("loyalty");
   const pin = usePinPrompt();
-  const pay = useAction<{ method: string; discount: number; pin?: string }>((v) => ["POST", `orders/${o.id}/payments`, v], { success: `Cuenta #${o.number} cobrada` });
+  const pay = useAction<{ method: string; discount: number; pin?: string }, { pointsEarned?: number }>((v) => ["POST", `orders/${o.id}/payments`, v], {
+    onSuccess: (r) => toast(r.pointsEarned ? `Cuenta #${o.number} cobrada · +${r.pointsEarned} puntos` : `Cuenta #${o.number} cobrada`, "success"),
+  });
   const d = Number(discount) || 0;
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
@@ -28,9 +35,14 @@ function Charge({ o, cur }: { o: Unpaid; cur: string }) {
           {Object.entries(PAY_METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
         <input className="input h-9 w-24" type="number" min={0} placeholder="Descuento" value={discount} onChange={(e) => setDiscount(e.target.value)} aria-label="Descuento" />
+        {loyaltyOn && <input className="input h-9 w-44" placeholder="Tarjeta o celular (puntos)" value={card} onChange={(e) => setCard(e.target.value)} aria-label="Tarjeta o celular para sumar puntos" />}
         <button className="btn btn-primary btn-sm" disabled={pay.isPending || d > o.total} onClick={async () => {
           let p: string | null | undefined;
           if (d > 0) { p = await pin.ask(`Descuento de ${money(d, cur)} en la cuenta #${o.number}.`); if (!p) return; }
+          if (card.trim()) {
+            try { await request(`${base}/orders/${o.id}/loyalty`, "POST", { identifier: card.trim() }); }
+            catch (e) { toast(e instanceof Error ? e.message : "Tarjeta no encontrada", "error"); return; }
+          }
           pay.mutate({ method, discount: d, pin: p ?? undefined });
         }}>{o.payStatus === "claimed" ? "Confirmar" : "Cobrar"} {money(Math.max(0, o.total - d), cur)}</button>
       </div>

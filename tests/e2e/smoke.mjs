@@ -22,7 +22,7 @@ await page.goto(link);
 await page.waitForURL(/\/demo\/centro/);
 console.log("login OK →", page.url());
 
-const sections = ["", "pedidos", "tomar", "domicilios", "caja", "salon", "cocina", "mesas", "menu", "menu/nuevo", "trivia", "reservas", "inventario", "turnos", "ajustes", "ajustes/pagos", "modulos", "ayuda", "onboarding"];
+const sections = ["", "fidelizacion", "pedidos", "tomar", "domicilios", "caja", "salon", "cocina", "mesas", "menu", "menu/nuevo", "trivia", "reservas", "inventario", "turnos", "ajustes", "ajustes/pagos", "modulos", "ayuda", "onboarding"];
 for (const s of sections) {
   const r = await page.goto(`${BASE}/demo/centro/${s}`);
   await page.waitForLoadState("networkidle");
@@ -82,6 +82,44 @@ await page.getByRole("button", { name: /^Cobrar/ }).first().click();
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${OUT}/caja_abierta.png`, fullPage: true });
 console.log("caja: confirmar y cobrar OK");
+
+// Smart Card: registro público → tarjeta → ligar en la mesa → cobrar suma puntos
+const fan = await browser.newContext({ viewport: { width: 390, height: 844 } });
+const f = await fan.newPage();
+f.on("pageerror", (e) => errors.push(`card pageerror: ${e.message}`));
+await f.goto(`${BASE}/c/demo`);
+await f.fill('input[autocomplete="name"]', "Lucía Prueba");
+await f.fill('input[autocomplete="tel"]', "5559876543");
+await f.locator("label:has-text('Acepto los términos') input").check();
+await f.getByRole("button", { name: "Crear mi tarjeta" }).click();
+await f.waitForURL(/\/card\//);
+await f.waitForSelector("text=puntos");
+await f.screenshot({ path: `${OUT}/smart_card.png`, fullPage: true });
+const cardToken = f.url().split("/card/")[1];
+console.log("smart card creada →", cardToken.slice(0, 6) + "…");
+const t5 = tables.data.find((t) => t.number === 5).qrToken;
+const g5 = await guest.newPage();
+await g5.goto(`${BASE}/m/${t5}`);
+await g5.getByRole("button", { name: /Plato del día/ }).first().click();
+await g5.getByRole("button", { name: /Ver pedido/ }).click();
+await g5.getByRole("button", { name: "Confirmar pedido" }).click();
+await g5.getByRole("button", { name: "Ver mi cuenta" }).click();
+await g5.fill('input[placeholder="Tu celular o código de tarjeta"]', "5559876543");
+await g5.getByRole("button", { name: "Sumar" }).click();
+await g5.waitForSelector("text=sumarás puntos");
+await page.goto(`${BASE}/demo/centro/caja`);
+await page.getByRole("button", { name: /^Cobrar/ }).first().click();
+await page.waitForSelector("text=puntos");
+await f.reload();
+await f.waitForSelector("text=Consumo");
+const pts = await f.locator("p.text-5xl").textContent();
+console.log("puntos tras cobrar →", pts);
+await page.goto(`${BASE}/demo/centro/fidelizacion`);
+await page.waitForSelector("text=Lucía Prueba");
+await page.getByText("Lucía Prueba").click();
+await page.waitForSelector("text=Canjear recompensa");
+await page.screenshot({ path: `${OUT}/fidelizacion_cliente.png` });
+console.log("panel fidelización OK");
 
 // Aislamiento: el usuario demo no entra a la otra organización
 const other = await page.request.get(`${BASE}/api/v1/otro/centro/tables`);

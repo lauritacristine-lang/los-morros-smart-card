@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.0] - 2026-12-16
+- feat(loyalty): Smart Card — registro público `/c/{org}`, tarjeta digital `/card/{token}` con QR, puntos al cobrar (idempotentes por pedido), recompensas y canjes atómicos, ajustes con motivo, premio de trivia a la tarjeta, panel Fidelización (clientes, recompensas, programa) y vínculo de tarjeta desde Caja y desde el menú QR.
+- feat(worker): sincroniza clientes nuevos en GHL con etiqueta `smart-card` y reenvía la tarjeta por WhatsApp si alguien se registra con un celular existente.
+
 ## [0.1.0] - 2026-12-16
 - docs: auditoría de la referencia, inventarios, arquitectura, diseño y matriz de paridad.
 - feat: núcleo multi-tenant (Drizzle + PostgreSQL/PGlite), RBAC, feature flags, máquinas de estado, outbox y auditoría.

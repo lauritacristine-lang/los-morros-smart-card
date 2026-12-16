@@ -20,7 +20,7 @@ export default function Modulos() {
             <ul className="divide-y divide-line">{group(p).map(([k, m]) => (
               <li key={k} className="flex items-center justify-between gap-3 py-3">
                 <div><p className="text-sm font-medium">{m.label}</p><p className="hint">{m.desc}</p></div>
-                <Switch checked={data.includes(k)} disabled={k === "dashboard" || p} onChange={(v) => set.mutate({ module: k, enabled: v })} label={m.label} />
+                <Switch checked={data.includes(k)} disabled={k === "dashboard" || p || set.isPending} onChange={(v) => set.mutate({ module: k, enabled: v })} label={m.label} />
               </li>
             ))}</ul>
           </section>

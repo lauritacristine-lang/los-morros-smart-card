@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { branchSettings } from "@fro/db";
 import {
-  assertCan, cash, dashboardSvc, floor, inbox, inventory, menu, onboarding, ordersSvc, reservationsSvc, settings, shiftsSvc, trivia,
+  assertCan, cash, dashboardSvc, floor, inbox, inventory, loyalty, menu, onboarding, ordersSvc, reservationsSvc, settings, shiftsSvc, trivia,
   type OrderFilter, type TenantContext,
 } from "@fro/core";
 import { importMenuFromImage } from "./menu-import";
@@ -118,6 +118,22 @@ export const tenantRoutes: Route<C>[] = [
   ["POST", "shifts", (c, r) => shiftsSvc.createShift(c, r.body)],
   ["PATCH", "shifts/:id", (c, r) => shiftsSvc.updateShift(c, r.params.id, r.body)],
   ["DELETE", "shifts/:id", (c, r) => shiftsSvc.deleteShift(c, r.params.id)],
+
+  // Fidelización (Smart Card)
+  ["GET", "loyalty/stats", (c) => loyalty.loyaltyStats(c)],
+  ["GET", "loyalty/program", (c) => loyalty.getProgram(c)],
+  ["PATCH", "loyalty/program", (c, r) => loyalty.updateProgram(c, r.body)],
+  ["GET", "loyalty/rewards", (c) => loyalty.listRewards(c)],
+  ["POST", "loyalty/rewards", (c, r) => loyalty.createReward(c, r.body)],
+  ["PATCH", "loyalty/rewards/:id", (c, r) => loyalty.updateReward(c, r.params.id, r.body)],
+  ["DELETE", "loyalty/rewards/:id", (c, r) => loyalty.deleteReward(c, r.params.id)],
+  ["GET", "loyalty/accounts", (c, r) => loyalty.findAccounts(c, r.query.get("q") ?? "")],
+  ["POST", "loyalty/accounts", (c, r) => loyalty.enrollCustomer(c, r.body)],
+  ["GET", "loyalty/accounts/:id", (c, r) => loyalty.accountDetail(c, r.params.id)],
+  ["POST", "loyalty/accounts/:id/adjust", (c, r) => loyalty.adjustPoints(c, r.params.id, r.body)],
+  ["POST", "loyalty/accounts/:id/redeem", (c, r) => loyalty.redeemReward(c, r.params.id, String(b(r).rewardId ?? ""))],
+  ["PATCH", "customers/:id", (c, r) => loyalty.updateCustomer(c, r.params.id, r.body)],
+  ["POST", "orders/:id/loyalty", (c, r) => loyalty.linkOrder(c, r.params.id, r.body)],
 
   // Trivia
   ["GET", "trivia/questions", (c) => trivia.listQuestions(c)],

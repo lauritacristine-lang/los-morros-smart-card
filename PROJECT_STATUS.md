@@ -10,12 +10,13 @@
 | 04 Shell | ✅ Auth (enlace mágico + Google), tenant, RBAC, módulos, selector de sucursal, responsive |
 | 05 Módulos verificados | ✅ 19 pantallas + carta QR + enlace de domicilios (ver matriz) |
 | 06 Integraciones | 🟡 Adaptadores con sandbox: IA, WhatsApp, GHL, cifrado, webhooks firmados. Worker con reintentos |
-| 06b Extensiones (CRM, fidelización, agente IA, marketing, analítica) | ⏳ No iniciadas (detrás de feature flags) |
-| 07 QA | 🟡 23 pruebas + e2e en navegador. Falta regresión visual |
+| 06b Fidelización (Smart Card) | ✅ Tarjeta digital con QR, registro público, puntos al cobrar, recompensas, canjes, trivia, panel y sincronización a GHL vía worker |
+| 06c Extensiones (CRM completo, agente IA, marketing, analítica) | ⏳ No iniciadas (detrás de feature flags) |
+| 07 QA | 🟡 30 pruebas + e2e en navegador (incluye Smart Card). Falta regresión visual |
 | 08 Repo y docs | ✅ README, Docker, CI |
 
 ## Siguientes pasos sugeridos
-1. Fidelización (tarjeta, puntos, recompensas) — conecta con el evento `trivia.won` y con Los Morros Smart Card.
+1. Pase de Apple/Google Wallet para la Smart Card y campañas por WhatsApp a clientes con opt-in.
 2. Venta en mostrador y cuentas de barra (hoy solo existe el ajuste).
 3. Regresión visual con Playwright en 6 resoluciones.
 4. Despliegue: PostgreSQL gestionado + `RESEND_API_KEY` para correos.

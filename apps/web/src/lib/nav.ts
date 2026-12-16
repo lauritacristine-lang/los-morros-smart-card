@@ -11,6 +11,7 @@ export const NAV = [
   { key: "cocina", path: "cocina", label: "Cocina (KDS)", module: "kitchen_display", perm: "kitchen:read" },
   { key: "mesas", path: "mesas", label: "Mesas", module: "tables_qr", perm: "tables:manage" },
   { key: "menu", path: "menu", label: "Menú", module: "digital_menu", perm: "menu:manage" },
+  { key: "fidelizacion", path: "fidelizacion", label: "Fidelización", module: "loyalty", perm: "payments:record" },
   { key: "trivia", path: "trivia", label: "Trivia", module: "trivia", perm: "trivia:manage" },
   { key: "reservas", path: "reservas", label: "Reservas", module: "reservations", perm: "reservations:manage" },
   { key: "inventario", path: "inventario", label: "Inventario", module: "inventory", perm: "inventory:manage" },

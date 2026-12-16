@@ -31,7 +31,7 @@ export const MODULE_LABEL: Record<string, { label: string; desc: string; propose
   shifts: { label: "Turnos", desc: "Horarios del equipo" },
   reviews: { label: "Reseñas", desc: "Reseñas privadas y a Google" },
   crm: { label: "CRM", desc: "Clientes, etiquetas y notas", proposed: true },
-  loyalty: { label: "Fidelización", desc: "Puntos y recompensas", proposed: true },
+  loyalty: { label: "Fidelización (Smart Card)", desc: "Tarjeta digital, puntos, recompensas y canjes" },
   ai_agents: { label: "Agente IA", desc: "Recepcionista por WhatsApp", proposed: true },
   whatsapp: { label: "WhatsApp", desc: "Conversaciones", proposed: true },
   marketing: { label: "Marketing", desc: "Campañas", proposed: true },

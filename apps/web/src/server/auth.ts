@@ -25,7 +25,7 @@ const magicLink: EmailConfig = {
       if (!r.ok) throw new Error("No se pudo enviar el correo");
       return;
     }
-    if (process.env.NODE_ENV === "production") throw new Error("Configura RESEND_API_KEY para enviar enlaces de acceso");
+    if (process.env.NODE_ENV === "production" && process.env.EMAIL_DEV_CONSOLE !== "true") throw new Error("Configura RESEND_API_KEY para enviar enlaces de acceso");
     console.log(`\n[auth] Enlace de acceso para ${identifier}:\n${url}\n`);
   },
 };

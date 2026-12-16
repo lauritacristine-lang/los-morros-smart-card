@@ -6,7 +6,7 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "npm run dev -w @fro/web",
+    "dev": "EMAIL_DEV_CONSOLE=true npm run dev -w @fro/web",
     "build": "npm run build -w @fro/web",
     "start": "npm run start -w @fro/web",
     "worker": "npm run start -w @fro/worker",
@@ -15,9 +15,10 @@
     "db:seed": "npm run seed -w @fro/db",
     "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @fro/web",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "node tests/e2e/smoke.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",
     "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.16",

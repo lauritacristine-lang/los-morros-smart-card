@@ -10,3 +10,7 @@
 | D6 | 2026-12-16 | Monorepo con npm workspaces (apps/web, apps/worker, packages/db, core, integrations) | Separación de responsabilidades sin sobrecargar con 8 paquetes; `modules/` vive en `packages/core`. |
 | D7 | 2026-12-16 | Tema por defecto neutral (teal) | El brief prohíbe usar la marca de la referencia. |
 | D8 | 2026-12-16 | "Facturación" de la referencia → "Módulos" internos | Funnelmatic aún no define su cobro; se conservan los feature flags por organización. |
+| D9 | 2026-12-16 | TypeScript 5.9 (no 7.x) | Next.js 15 no carga `tsconfig`/alias con TS 7. |
+| D10 | 2026-12-16 | Enlace mágico vía Resend (HTTP) en producción; consola en desarrollo | Sin dependencia SMTP; `EMAIL_DEV_CONSOLE` solo para pruebas locales. |
+| D11 | 2026-12-16 | Imágenes en disco (`UPLOAD_DIR`) con validación de bytes mágicos | S3 queda como adaptador pendiente; la interfaz `saveImage` no cambia. |
+| D12 | 2026-12-16 | API de tenant en una ruta catch-all `/api/v1/[org]/[branch]/...` con tabla de rutas | Un solo punto valida sesión, origen, rate limit y tenant. |

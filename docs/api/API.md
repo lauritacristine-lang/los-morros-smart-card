@@ -7,7 +7,7 @@ Base: `/api/v1`. Respuesta uniforme:
 { "error": { "code": "VALIDATION_ERROR", "message": "…", "details": {...} } }
 ```
 
-Todas las rutas del panel: sesión requerida, `x-branch-id` o ruta `/branches/:branchId/...` validada contra la membresía, permiso por acción, módulo activo, validación Zod, auditoría en mutaciones, rate limit por usuario/IP.
+Rutas del panel: `/api/v1/{org}/{branch}/<recurso>`; sesión requerida y la sucursal se valida contra la membresía en el servidor, permiso por acción, módulo activo, validación Zod, auditoría en mutaciones, rate limit por usuario/IP.
 
 | Recurso | Rutas |
 |---|---|

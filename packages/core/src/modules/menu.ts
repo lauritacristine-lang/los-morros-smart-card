@@ -1,0 +1,110 @@
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { menuCategories, productModifiers, products, productVariants, stations } from "@fro/db";
+import { assertRefs, scopedCrud } from "../crud";
+import { AppError, notFound } from "../errors";
+import { audit } from "../events";
+import { guard } from "../permissions";
+import { categoryIn, parse, productIn } from "../schemas";
+import { inBranch, scope, type TenantContext } from "../tenant";
+
+export const categoriesCrud = scopedCrud({ table: menuCategories, entity: "Categoría", schema: categoryIn, module: "digital_menu", read: "menu:read", write: "menu:manage", orderBy: "sort" });
+
+export async function createCategory(ctx: TenantContext, input: unknown) {
+  const existing = await categoriesCrud.list(ctx);
+  const row = await categoriesCrud.create(ctx, input);
+  await ctx.db.update(menuCategories).set({ sort: existing.length }).where(eq(menuCategories.id, (row as { id: string }).id));
+  return row;
+}
+
+/** Mueve una categoría arriba o abajo */
+export async function moveCategory(ctx: TenantContext, id: string, dir: "up" | "down") {
+  guard(ctx, "digital_menu", "menu:manage");
+  const list = await ctx.db.select().from(menuCategories).where(inBranch(ctx, menuCategories)).orderBy(asc(menuCategories.sort), asc(menuCategories.name));
+  const i = list.findIndex((c) => c.id === id);
+  if (i < 0) throw notFound("Categoría");
+  const j = dir === "up" ? i - 1 : i + 1;
+  if (j < 0 || j >= list.length) return list;
+  [list[i], list[j]] = [list[j], list[i]];
+  await ctx.db.transaction(async (tx) => {
+    for (const [k, c] of list.entries()) await tx.update(menuCategories).set({ sort: k }).where(eq(menuCategories.id, c.id));
+  });
+  return list;
+}
+
+export async function listMenu(ctx: TenantContext) {
+  guard(ctx, null, "menu:read");
+  const [cats, prods] = await Promise.all([
+    ctx.db.select().from(menuCategories).where(inBranch(ctx, menuCategories)).orderBy(asc(menuCategories.sort), asc(menuCategories.name)),
+    ctx.db.select().from(products).where(inBranch(ctx, products)).orderBy(asc(products.sort), asc(products.name)),
+  ]);
+  const ids = prods.map((p) => p.id);
+  const [vars, mods] = ids.length
+    ? await Promise.all([
+        ctx.db.select().from(productVariants).where(inArray(productVariants.productId, ids)).orderBy(asc(productVariants.sort)),
+        ctx.db.select().from(productModifiers).where(inArray(productModifiers.productId, ids)).orderBy(asc(productModifiers.sort)),
+      ])
+    : [[], []];
+  const full = prods.map((p) => ({ ...p, variants: vars.filter((v) => v.productId === p.id), modifiers: mods.filter((m) => m.productId === p.id) }));
+  return { categories: cats, products: full };
+}
+
+export async function getProduct(ctx: TenantContext, id: string) {
+  const { products: all } = await listMenu(ctx);
+  const p = all.find((x) => x.id === id);
+  if (!p) throw notFound("Plato");
+  return p;
+}
+
+export async function saveProduct(ctx: TenantContext, id: string | null, input: unknown) {
+  guard(ctx, "digital_menu", "menu:manage");
+  const { variants, modifiers, ...data } = parse(productIn, input);
+  if (data.compareAtPrice != null && data.compareAtPrice <= data.price) data.compareAtPrice = null;
+  await assertRefs(ctx, { categoryId: menuCategories, stationId: stations }, data);
+  return ctx.db.transaction(async (tx) => {
+    let row;
+    if (id) {
+      [row] = await tx.update(products).set(data).where(and(inBranch(ctx, products), eq(products.id, id))).returning();
+      if (!row) throw notFound("Plato");
+      await tx.delete(productVariants).where(eq(productVariants.productId, id));
+      await tx.delete(productModifiers).where(eq(productModifiers.productId, id));
+    } else {
+      [row] = await tx.insert(products).values({ ...data, ...scope(ctx) }).returning();
+    }
+    if (variants.length) await tx.insert(productVariants).values(variants.map((v, i) => ({ ...v, sort: i, productId: row.id, organizationId: ctx.organizationId })));
+    if (modifiers.length) await tx.insert(productModifiers).values(modifiers.map((m, i) => ({ ...m, sort: i, productId: row.id, organizationId: ctx.organizationId })));
+    await audit(tx, ctx, id ? "update" : "create", "product", row.id);
+    return row;
+  });
+}
+
+export async function setAvailability(ctx: TenantContext, id: string, isAvailable: boolean) {
+  guard(ctx, "digital_menu", "menu:manage");
+  const [row] = await ctx.db.update(products).set({ isAvailable: !!isAvailable }).where(and(inBranch(ctx, products), eq(products.id, id))).returning();
+  if (!row) throw notFound("Plato");
+  await audit(ctx.db, ctx, isAvailable ? "available" : "sold_out", "product", id);
+  return row;
+}
+
+export async function deleteProduct(ctx: TenantContext, id: string) {
+  guard(ctx, "digital_menu", "menu:manage");
+  const rows = await ctx.db.delete(products).where(and(inBranch(ctx, products), eq(products.id, id))).returning({ id: products.id });
+  if (!rows.length) throw notFound("Plato");
+  await audit(ctx.db, ctx, "delete", "product", id);
+  return { id };
+}
+
+/** ¿Está la categoría dentro de su horario? (hora local HH:MM) */
+export function categoryOpen(c: { active: boolean; availableFrom: string | null; availableTo: string | null }, nowHHMM: string) {
+  if (!c.active) return false;
+  if (!c.availableFrom || !c.availableTo) return true;
+  const from = c.availableFrom.slice(0, 5), to = c.availableTo.slice(0, 5);
+  return from <= to ? nowHHMM >= from && nowHHMM <= to : nowHHMM >= from || nowHHMM <= to;
+}
+
+export function localHHMM(timezone: string, d = new Date()) {
+  try {
+    return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: timezone }).format(d);
+  } catch {
+    throw new AppError("VALIDATION_ERROR", "Zona horaria inválida");
+  }
+}

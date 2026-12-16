@@ -1,0 +1,165 @@
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import {
+  branches, diningTables, menuCategories, orderItems, orders, organizations, paymentMethods, productModifiers, products,
+  productVariants, qrCodes, reviews, waiterCalls, type DB,
+} from "@fro/db";
+import { AppError } from "../errors";
+import { emit, notify } from "../events";
+import { claimPaidIn, parse, reviewIn } from "../schemas";
+import { enabledModules, inBranch, type TenantContext } from "../tenant";
+import { refreshTableStatus } from "./floor";
+import { categoryOpen, localHHMM } from "./menu";
+import { createOrder } from "./orders";
+import { getBranchSettings, getBranding } from "./settings";
+import { publicGame, submitAnswers } from "./trivia";
+
+/** Contexto público: sin usuario, solo para operaciones de cliente sobre una mesa */
+async function ctxFor(db: DB, organizationId: string, branchId: string): Promise<TenantContext> {
+  const [o] = await db.select().from(organizations).where(eq(organizations.id, organizationId));
+  const [b] = await db.select().from(branches).where(eq(branches.id, branchId));
+  return { db, userId: null, membershipId: null, organizationId, organizationSlug: o.slug, branchId, branchSlug: b.slug, role: "waiter", modules: await enabledModules(db, organizationId) };
+}
+
+async function byToken(db: DB, token: string) {
+  const [qr] = await db.select().from(qrCodes).where(and(eq(qrCodes.token, token), eq(qrCodes.active, true)));
+  if (!qr?.tableId) throw new AppError("NOT_FOUND", "Este código QR no está activo");
+  const ctx = await ctxFor(db, qr.organizationId, qr.branchId);
+  const [table] = await db.select().from(diningTables).where(eq(diningTables.id, qr.tableId));
+  return { ctx, table, qr };
+}
+
+async function publicMenu(ctx: TenantContext) {
+  const settings = await getBranchSettings(ctx);
+  const now = localHHMM(settings.timezone);
+  const cats = (await ctx.db.select().from(menuCategories).where(inBranch(ctx, menuCategories)).orderBy(asc(menuCategories.sort))).filter((c) => categoryOpen(c, now));
+  const catIds = new Set(cats.map((c) => c.id));
+  const prods = (await ctx.db.select().from(products).where(inBranch(ctx, products)).orderBy(asc(products.sort), asc(products.name)))
+    .filter((p) => !p.categoryId || catIds.has(p.categoryId));
+  const vars = await ctx.db.select().from(productVariants).where(eq(productVariants.organizationId, ctx.organizationId)).orderBy(asc(productVariants.sort));
+  const mods = await ctx.db.select().from(productModifiers).where(eq(productModifiers.organizationId, ctx.organizationId)).orderBy(asc(productModifiers.sort));
+  // "Lo más pedido": top 4 de los últimos 30 días
+  const top = await ctx.db.select({ productId: orderItems.productId, qty: sql<number>`sum(${orderItems.qty})::int` }).from(orderItems)
+    .innerJoin(orders, eq(orders.id, orderItems.orderId))
+    .where(and(inBranch(ctx, orders), ne(orders.status, "cancelled"), sql`${orders.createdAt} > now() - interval '30 days'`))
+    .groupBy(orderItems.productId).orderBy(sql`2 desc`).limit(4);
+  return {
+    categories: cats.map(({ id, name, description }) => ({ id, name, description })),
+    products: prods.map((p) => ({
+      id: p.id, categoryId: p.categoryId, name: p.name, description: p.description, price: p.price, compareAtPrice: p.compareAtPrice,
+      spicyLevel: p.spicyLevel, isAvailable: p.isAvailable, photoUrl: p.photoUrl, allergens: p.allergens, tags: p.tags,
+      variants: vars.filter((v) => v.productId === p.id).map(({ id, name, priceDelta }) => ({ id, name, priceDelta })),
+      modifiers: mods.filter((m) => m.productId === p.id).map(({ id, name, priceDelta }) => ({ id, name, priceDelta })),
+    })),
+    topProductIds: top.map((t) => t.productId).filter(Boolean) as string[],
+  };
+}
+
+async function brandFor(ctx: TenantContext) {
+  const [b, s, o] = await Promise.all([getBranding(ctx), getBranchSettings(ctx), ctx.db.select().from(organizations).where(eq(organizations.id, ctx.organizationId))]);
+  return {
+    name: b?.displayName ?? o[0].name, primaryColor: b?.primaryColor ?? "#0F766E", secondaryColor: b?.secondaryColor ?? null,
+    logoUrl: b?.logoUrl ?? null, coverUrl: b?.coverUrl ?? null, welcome: b?.welcomeMessage ?? null, theme: b?.menuTheme ?? "crema",
+    currency: s.currency, locale: s.locale, isOpen: s.isOpen,
+  };
+}
+
+export async function publicTable(db: DB, token: string) {
+  const { ctx, table, qr } = await byToken(db, token);
+  await db.update(qrCodes).set({ scans: sql`${qrCodes.scans} + 1` }).where(eq(qrCodes.id, qr.id));
+  const [menu, brand, methods, account, trivia] = await Promise.all([
+    publicMenu(ctx), brandFor(ctx),
+    db.select().from(paymentMethods).where(and(inBranch(ctx, paymentMethods), eq(paymentMethods.enabled, true))).orderBy(asc(paymentMethods.sort)),
+    tableAccount(ctx, table.id),
+    ctx.modules.includes("trivia") ? publicGame(ctx) : Promise.resolve(null),
+  ]);
+  return {
+    table: { number: table.number, status: table.status },
+    brand, menu, account, trivia,
+    paymentMethods: methods.map(({ kind, label, details, url, imageUrl }) => ({ kind, label, details, url, imageUrl })),
+    canOrder: ctx.modules.includes("orders") && brand.isOpen,
+  };
+}
+
+async function tableAccount(ctx: TenantContext, tableId: string) {
+  const open = await ctx.db.select().from(orders).where(and(eq(orders.tableId, tableId), ne(orders.payStatus, "paid"), ne(orders.status, "cancelled"))).orderBy(asc(orders.createdAt));
+  if (!open.length) return { orders: [], total: 0, payStatus: null };
+  const items = await ctx.db.select().from(orderItems).where(sql`${orderItems.orderId} in ${open.map((o) => o.id)}`);
+  return {
+    orders: open.map((o) => ({ number: o.number, status: o.status, total: o.total, items: items.filter((i) => i.orderId === o.id).map(({ name, qty, lineTotal, variantName }) => ({ name, qty, lineTotal, variantName })) })),
+    total: open.reduce((a, o) => a + Number(o.total), 0),
+    payStatus: open.some((o) => o.payStatus === "claimed") ? "claimed" : "unpaid",
+  };
+}
+
+export async function publicCreateOrder(db: DB, token: string, input: Record<string, unknown>) {
+  const { ctx, table } = await byToken(db, token);
+  return createOrder(ctx, { ...input, channel: "qr", tableId: table.id }, { public: true });
+}
+
+export async function publicCallWaiter(db: DB, token: string, reason: "call" | "bill" = "call") {
+  const { ctx, table } = await byToken(db, token);
+  return db.transaction(async (tx) => {
+    const [pending] = await tx.select().from(waiterCalls).where(and(eq(waiterCalls.tableId, table.id), eq(waiterCalls.reason, reason), isNull(waiterCalls.attendedAt)));
+    if (!pending) await tx.insert(waiterCalls).values({ organizationId: ctx.organizationId, branchId: ctx.branchId, tableId: table.id, reason });
+    await tx.update(diningTables).set({ waiterCallAt: new Date(), lastActivityAt: new Date(), ...(reason === "bill" ? { status: "bill_requested" as const } : {}) }).where(eq(diningTables.id, table.id));
+    if (reason === "bill") await refreshTableStatus(tx, ctx, table.id, { billRequested: true });
+    await notify(tx, ctx, "call", reason === "bill" ? `Mesa ${table.number} pide la cuenta` : `Mesa ${table.number} llama al mesero`, "salon");
+    return { ok: true };
+  });
+}
+
+export async function publicClaimPaid(db: DB, token: string, input: unknown) {
+  const { ctx, table } = await byToken(db, token);
+  const { method } = parse(claimPaidIn, input);
+  return db.transaction(async (tx) => {
+    const rows = await tx.update(orders).set({ payStatus: "claimed", claimedMethod: method })
+      .where(and(eq(orders.tableId, table.id), eq(orders.payStatus, "unpaid"), ne(orders.status, "cancelled"))).returning({ id: orders.id });
+    if (!rows.length) throw new AppError("CONFLICT", "No hay cuenta pendiente en esta mesa");
+    await refreshTableStatus(tx, ctx, table.id);
+    await notify(tx, ctx, "payment_claim", `Mesa ${table.number} avisó "Ya pagué"`, "caja");
+    await emit(tx, ctx, "payment.claimed", { tableId: table.id, method });
+    return { ok: true };
+  });
+}
+
+export async function publicReview(db: DB, token: string, input: unknown) {
+  const { ctx, table } = await byToken(db, token);
+  const data = parse(reviewIn, input);
+  await db.insert(reviews).values({ organizationId: ctx.organizationId, branchId: ctx.branchId, tableId: table.id, rating: data.rating, comment: data.comment });
+  const s = await getBranchSettings(ctx);
+  // 4★ o más: se invita a dejarla en Google. 3★ o menos: solo la ve el restaurante.
+  return { ok: true, googleReviewUrl: data.rating >= 4 ? s.googleReviewUrl : null };
+}
+
+export async function publicTrivia(db: DB, token: string, input?: unknown) {
+  const { ctx, table } = await byToken(db, token);
+  if (!ctx.modules.includes("trivia")) throw new AppError("MODULE_DISABLED", "Trivia no disponible");
+  if (input === undefined) return publicGame(ctx);
+  return submitAnswers(ctx, table.id, input);
+}
+
+/* Enlace propio de domicilios: /d/[org]/[branch] */
+async function byBranch(db: DB, orgSlug: string, branchSlug: string) {
+  const [row] = await db.select({ o: organizations, b: branches }).from(branches).innerJoin(organizations, eq(organizations.id, branches.organizationId))
+    .where(and(eq(organizations.slug, orgSlug), eq(branches.slug, branchSlug)));
+  if (!row) throw new AppError("NOT_FOUND", "Restaurante no encontrado");
+  return ctxFor(db, row.o.id, row.b.id);
+}
+
+export async function publicDelivery(db: DB, orgSlug: string, branchSlug: string) {
+  const ctx = await byBranch(db, orgSlug, branchSlug);
+  const s = await getBranchSettings(ctx);
+  if (!ctx.modules.includes("delivery") || !s.deliveryEnabled) throw new AppError("MODULE_DISABLED", "Este restaurante no recibe pedidos a domicilio");
+  const methods = await db.select().from(paymentMethods).where(and(inBranch(ctx, paymentMethods), eq(paymentMethods.enabled, true)));
+  return {
+    brand: await brandFor(ctx), menu: await publicMenu(ctx),
+    delivery: { fee: s.deliveryFee, hours: s.deliveryHours, zones: s.deliveryZones },
+    paymentMethods: methods.filter((m) => m.kind !== "cash_table").map(({ kind, label, details, url, imageUrl }) => ({ kind, label, details, url, imageUrl })),
+  };
+}
+
+export async function publicDeliveryOrder(db: DB, orgSlug: string, branchSlug: string, input: Record<string, unknown>) {
+  const ctx = await byBranch(db, orgSlug, branchSlug);
+  const channel = input.channel === "takeaway" ? "takeaway" : "delivery";
+  return createOrder(ctx, { ...input, channel, tableId: null }, { public: true });
+}

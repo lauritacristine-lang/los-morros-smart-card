@@ -1,0 +1,27 @@
+{
+  "name": "funnelmatic-restaurant-os",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @fro/web",
+    "build": "npm run build -w @fro/web",
+    "start": "npm run start -w @fro/web",
+    "worker": "npm run start -w @fro/worker",
+    "db:generate": "npm run generate -w @fro/db",
+    "db:migrate": "npm run migrate -w @fro/db",
+    "db:seed": "npm run seed -w @fro/db",
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @fro/web",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

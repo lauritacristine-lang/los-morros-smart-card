@@ -20,3 +20,4 @@ export * as onboarding from "./modules/onboarding";
 export * as publicSvc from "./modules/public";
 export * as inbox from "./modules/inbox";
 export type { OrderFilter } from "./modules/orders";
+export * as loyalty from "./modules/loyalty";

@@ -348,6 +348,8 @@ export const orders = pgTable(
     readyAt: ts("ready_at"),
     closedAt: ts("closed_at"),
     idempotencyKey: text("idempotency_key"),
+    /** Cliente de fidelización vinculado (suma puntos al pagarse) */
+    customerId: uuid("customer_id"),
   },
   (t) => [
     uniqueIndex("orders_branch_number").on(t.branchId, t.number),
@@ -620,4 +622,84 @@ export const integrations = pgTable(
     updatedAt: updated(),
   },
   (t) => [uniqueIndex("integrations_org_provider").on(t.organizationId, t.provider)],
+);
+
+/* ───────────── Clientes y fidelización (Smart Card) ───────────── */
+export const customers = pgTable(
+  "customers",
+  {
+    id: id(),
+    organizationId: org(),
+    name: text("name").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email"),
+    birthday: date("birthday"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    notes: text("notes"),
+    marketingOptIn: boolean("marketing_opt_in").notNull().default(false),
+    ghlContactId: text("ghl_contact_id"),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("customers_org_phone").on(t.organizationId, t.phone)],
+);
+
+export const loyaltyPrograms = pgTable("loyalty_programs", {
+  id: id(),
+  organizationId: org().unique(),
+  enabled: boolean("enabled").notNull().default(true),
+  cardName: text("card_name").notNull().default("Tarjeta de puntos"),
+  cardColor: text("card_color"),
+  /** puntos por cada unidad de moneda pagada (ej. 0.1 = 1 punto por cada $10) */
+  pointsPerUnit: numeric("points_per_unit", { precision: 8, scale: 4, mode: "number" }).notNull().default(0.1),
+  welcomePoints: integer("welcome_points").notNull().default(0),
+  terms: text("terms"),
+  updatedAt: updated(),
+});
+
+export const loyaltyAccounts = pgTable(
+  "loyalty_accounts",
+  {
+    id: id(),
+    organizationId: org(),
+    customerId: uuid("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }).unique(),
+    cardToken: text("card_token").notNull().unique(),
+    points: integer("points").notNull().default(0),
+    lifetimePoints: integer("lifetime_points").notNull().default(0),
+    visits: integer("visits").notNull().default(0),
+    lastVisitAt: ts("last_visit_at"),
+    createdAt: created(),
+  },
+);
+
+export const rewards = pgTable("rewards", {
+  id: id(),
+  organizationId: org(),
+  name: text("name").notNull(),
+  description: text("description"),
+  cost: integer("cost").notNull(),
+  active: boolean("active").notNull().default(true),
+  sort: integer("sort").notNull().default(0),
+});
+
+export const LOYALTY_TX = ["welcome", "earn", "redeem", "adjust", "trivia"] as const;
+export const loyaltyTransactions = pgTable(
+  "loyalty_transactions",
+  {
+    id: id(),
+    organizationId: org(),
+    accountId: uuid("account_id").notNull().references(() => loyaltyAccounts.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id"),
+    type: text("type").$type<(typeof LOYALTY_TX)[number]>().notNull(),
+    points: integer("points").notNull(),
+    orderId: uuid("order_id").references(() => orders.id, { onDelete: "set null" }),
+    rewardId: uuid("reward_id").references(() => rewards.id, { onDelete: "set null" }),
+    note: text("note"),
+    userId: uuid("user_id"),
+    createdAt: created(),
+  },
+  (t) => [
+    index("loyalty_tx_account").on(t.accountId, t.createdAt),
+    // Un pedido solo suma puntos una vez
+    uniqueIndex("loyalty_tx_order_earn").on(t.orderId, t.type).where(sql`order_id is not null`),
+  ],
 );

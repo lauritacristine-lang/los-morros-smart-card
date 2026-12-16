@@ -15,7 +15,7 @@ export type TenantContext = {
 };
 
 export const DEFAULT_MODULES: ModuleKey[] = MODULES.filter(
-  (m) => !["crm", "loyalty", "ai_agents", "whatsapp", "marketing", "analytics", "integrations"].includes(m),
+  (m) => !["crm", "loyalty", "ai_agents", "whatsapp", "marketing", "analytics", "integrations"].includes(m), // fidelización se activa en Módulos
 );
 
 export async function enabledModules(db: DB, organizationId: string): Promise<ModuleKey[]> {

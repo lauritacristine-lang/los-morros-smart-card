@@ -95,10 +95,22 @@ export async function seedOrganization(db: DB, opts: { slug: string; name: strin
     ["¿Qué fruta es la base del guacamole?", ["Mango", "Aguacate", "Papaya", "Limón"], 1],
   ].map(([question, options, correctIndex]) => ({ ...ids, question: question as string, options: options as string[], correctIndex: correctIndex as number })));
 
+  // Fidelización (Smart Card) activa con recompensas de ejemplo
+  await db.insert(s.featureFlags).values({ organizationId: org.id, module: "loyalty", enabled: true });
+  await db.insert(s.loyaltyPrograms).values({ organizationId: org.id, cardName: `Tarjeta ${opts.name}`, pointsPerUnit: 0.1, welcomePoints: 50, terms: "1 punto por cada $10 pagados. Los puntos no son canjeables por dinero." });
+  await db.insert(s.rewards).values([
+    { organizationId: org.id, name: "Bebida de cortesía", description: "Agua fresca o limonada", cost: 80, sort: 0 },
+    { organizationId: org.id, name: "Postre gratis", description: "Flan de la casa", cost: 120, sort: 1 },
+    { organizationId: org.id, name: "10% en tu cuenta", cost: 300, sort: 2 },
+  ]);
+  const [cust] = await db.insert(s.customers).values({ organizationId: org.id, name: "Cliente Frecuente", phone: "5550000001", tags: ["frecuente"] }).returning();
+  const [acc] = await db.insert(s.loyaltyAccounts).values({ organizationId: org.id, customerId: cust.id, cardToken: token(), points: 150, lifetimePoints: 150, visits: 3 }).returning();
+  await db.insert(s.loyaltyTransactions).values([{ organizationId: org.id, accountId: acc.id, type: "welcome", points: 50, note: "Puntos de bienvenida" }, { organizationId: org.id, accountId: acc.id, type: "adjust", points: 100, note: "Carga inicial de ejemplo" }]);
+
   const today = new Date().toISOString().slice(0, 10);
   await db.insert(s.shifts).values(team.slice(1).map((m, i) => ({ ...ids, membershipId: m.id, date: today, start: i % 2 ? "16:00" : "09:00", end: i % 2 ? "23:00" : "17:00" })));
 
-  return { org, branch, owner, ownerMembership: ownerM, team, tables, products: prods, ingredients: ings };
+  return { org, branch, owner, ownerMembership: ownerM, team, tables, products: prods, ingredients: ings, loyaltyCard: acc };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

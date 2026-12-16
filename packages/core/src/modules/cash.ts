@@ -8,6 +8,7 @@ import { closeCashIn, openCashIn, parse, paymentIn } from "../schemas";
 import { inBranch, scope, type TenantContext } from "../tenant";
 import { refreshTableStatus } from "./floor";
 import { checkPin } from "./settings";
+import { creditPaidOrder } from "./loyalty";
 
 export async function openSession(ctx: TenantContext) {
   const [s] = await ctx.db.select().from(cashSessions).where(and(inBranch(ctx, cashSessions), isNull(cashSessions.closedAt)));
@@ -95,7 +96,9 @@ export async function recordPayment(ctx: TenantContext, orderId: string, input: 
     const [p] = await tx.insert(payments).values({ ...scope(ctx), orderId, cashSessionId: session.id, method, amount, createdBy: ctx.userId }).returning();
     if (discount > 0) await audit(tx, ctx, "discount", "order", orderId, { discount });
     if (o.tableId) await refreshTableStatus(tx, ctx, o.tableId);
+    const earned = await creditPaidOrder(tx, ctx, orderId);
     await emit(tx, ctx, "payment.recorded", { orderId, method, amount });
+    if (earned) return { order: row, payment: p, pointsEarned: earned.points };
     return { order: row, payment: p };
   });
 }

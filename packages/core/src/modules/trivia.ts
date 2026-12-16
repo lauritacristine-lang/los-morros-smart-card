@@ -5,6 +5,7 @@ import { audit, emit } from "../events";
 import { guard, requireModule } from "../permissions";
 import { parse, triviaAnswerIn, triviaOpenIn, triviaQuestionIn } from "../schemas";
 import { inBranch, scope, type TenantContext } from "../tenant";
+import { creditTrivia } from "./loyalty";
 
 const g = (ctx: TenantContext) => guard(ctx, "trivia", "trivia:manage");
 export const QUESTIONS_PER_GAME = 5;
@@ -65,9 +66,13 @@ export async function finishGame(ctx: TenantContext) {
   await ctx.db.update(triviaGames).set({ status: "finished", finishedAt: new Date() }).where(eq(triviaGames.id, game.id));
   const rank = await ranking(ctx, game.id);
   const winner = rank[0] ?? null;
-  // El premio se registra como evento: el módulo de fidelización (si está activo) lo acredita.
-  if (winner) await emit(ctx.db, ctx, "trivia.won", { gameId: game.id, tableId: winner.tableId, points: game.prizePoints });
-  return { game, winner, ranking: rank };
+  // El premio se acredita a la tarjeta ligada a la mesa ganadora (si fidelización está activa).
+  let credited = false;
+  if (winner) {
+    await emit(ctx.db, ctx, "trivia.won", { gameId: game.id, tableId: winner.tableId, points: game.prizePoints });
+    credited = !!(await creditTrivia(ctx, winner.tableId, game.prizePoints, game.id));
+  }
+  return { game, winner, ranking: rank, credited };
 }
 
 export async function lastFinishedGame(ctx: TenantContext) {

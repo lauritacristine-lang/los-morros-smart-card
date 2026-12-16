@@ -42,7 +42,7 @@ async function handle(ev: Ev) {
         .innerJoin(loyaltyAccounts, eq(loyaltyAccounts.customerId, customers.id))
         .innerJoin(organizations, eq(organizations.id, customers.organizationId))
         .where(eq(customers.id, String(p.customerId)));
-      if (row) await sendWhatsAppText(row.c.phone, `Tu tarjeta de ${row.o.name}: ${process.env.APP_URL ?? "http://localhost:3000"}/card/${row.a.cardToken}`);
+      if (row) await sendWhatsAppText(row.c.phone, `Tu tarjeta de ${row.o.name}: ${process.env.APP_URL ?? process.env.SITE_URL ?? "http://localhost:3000"}/card/${row.a.cardToken}`);
       return;
     }
     default:

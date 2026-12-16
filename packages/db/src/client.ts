@@ -29,7 +29,8 @@ export function repoRoot() {
   }
   return process.cwd();
 }
-const findDataDir = () => path.join(repoRoot(), ".data", "pglite");
+// DATA_DIR lo define SiteGround (carpeta persistente del proyecto)
+const findDataDir = () => (process.env.DATA_DIR ? path.join(process.env.DATA_DIR, "pglite") : path.join(repoRoot(), ".data", "pglite"));
 
 const g = globalThis as unknown as { __froDb?: DB };
 export function getDb(): DB {

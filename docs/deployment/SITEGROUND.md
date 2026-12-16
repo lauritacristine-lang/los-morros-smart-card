@@ -11,6 +11,10 @@ SiteGround corre proyectos Node.js en los planes **GrowBig** (hasta 5), **GoGeek
 4. **No** corras `npm run db:seed` en producción: carga datos de prueba.
 
 ## 2. Proyecto Node.js (la app web)
+En el asistente de SiteGround: preajuste **Custom**, rama `main`, Node 22, gestor **npm**, compilación `npm run build`, y **activar "Usar archivo de bloqueo del repositorio"**. No hay campo de arranque: SiteGround usa `npm start` del `package.json`.
+
+SiteGround define solo `DATA_DIR`, `SITE_URL` y `NODE_DISABLE_COMPILE_CACHE`. Si no hay `DATABASE_URL`, la app guarda la base (PGlite) y las fotos dentro de `DATA_DIR`.
+
 | Campo | Valor |
 |---|---|
 | Origen | GitHub → `lauritacristine-lang/los-morros-smart-card`, rama `main` (o `develop` para un entorno de pruebas) |
@@ -26,12 +30,12 @@ SiteGround corre proyectos Node.js en los planes **GrowBig** (hasta 5), **GoGeek
 |---|---|
 | `DATABASE_URL` | la del paso 1 |
 | `AUTH_SECRET` | 32+ caracteres aleatorios (`openssl rand -base64 32`) |
-| `AUTH_URL` / `APP_URL` | la URL pública, ej. `https://pedidos.<dominio-de-los-morros>` |
+| `AUTH_URL` / `APP_URL` | la URL pública, ej. `https://lab.restaurantelosmorros.com`. **Agrégalas solo cuando el dominio ya responda**; antes, los enlaces de acceso usan el dominio temporal |
 | `PLATFORM_NAME` | el nombre que ve el equipo al entrar, ej. `Los Morros` |
 | `PLATFORM_ADMIN_EMAILS` | tu correo (y el de tu equipo), separados por coma |
 | `EMAIL_SERVER`, `EMAIL_FROM` | para enviar los enlaces de acceso por SMTP (ver punto 5). Sin esto nadie puede entrar en producción |
 | `EMAIL_BRAND_COLOR` | opcional, color del botón del correo (ej. `#B4441F`) |
-| `UPLOAD_DIR` | carpeta persistente para fotos (ver punto 6) |
+| `UPLOAD_DIR` | opcional; por defecto `DATA_DIR/uploads` |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | opcional, entrar con Google |
 | `ANTHROPIC_API_KEY` | opcional, importar menú con IA |
 | `GHL_PRIVATE_TOKEN`, `GHL_LOCATION_ID` | opcional, sincronizar Smart Card con GHL |

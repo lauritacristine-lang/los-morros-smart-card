@@ -11,7 +11,7 @@ const TYPES: Record<string, { ext: string; magic: (b: Buffer) => boolean }> = {
   "image/webp": { ext: "webp", magic: (b) => b.subarray(0, 4).toString() === "RIFF" && b.subarray(8, 12).toString() === "WEBP" },
 };
 export const MAX_UPLOAD = 5 * 1024 * 1024;
-export const uploadDir = () => process.env.UPLOAD_DIR ?? path.join(repoRoot(), "uploads");
+export const uploadDir = () => process.env.UPLOAD_DIR ?? (process.env.DATA_DIR ? path.join(process.env.DATA_DIR, "uploads") : path.join(repoRoot(), "uploads"));
 
 /** Guarda una imagen validando tipo real (bytes mágicos) y tamaño. Devuelve la URL pública. */
 export async function saveImage(file: File, organizationId: string) {

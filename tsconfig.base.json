@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "lib": ["ES2023", "DOM", "DOM.Iterable"], "module": "ESNext", "moduleResolution": "Bundler",
+    "strict": true, "noUncheckedIndexedAccess": false, "skipLibCheck": true, "esModuleInterop": true,
+    "resolveJsonModule": true, "isolatedModules": true, "types": ["node"], "noEmit": true, "allowImportingTsExtensions": false,
+    "paths": {
+      "@fro/db": ["./packages/db/src/index.ts"],
+      "@fro/core": ["./packages/core/src/index.ts"],
+      "@fro/integrations": ["./packages/integrations/src/index.ts"]
+    }
+  }
+}

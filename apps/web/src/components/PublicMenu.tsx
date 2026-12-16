@@ -1,0 +1,282 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { Bell, Copy, Minus, Plus, Receipt, ShoppingBag, Star, Trophy, X } from "lucide-react";
+import { request } from "@/lib/client";
+import { money } from "@/lib/format";
+import { ORDER_STATUS } from "@/i18n/es";
+import { THEMES } from "./BrandForm";
+import { lineUnit, type CartLine, type MenuProduct } from "./OrderBuilder";
+import { toast } from "./ui/toast";
+
+type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
+type PM = { kind: string; label: string; details: string | null; url: string | null; imageUrl: string | null };
+type Account = { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null }[] }[]; total: number; payStatus: string | null };
+export type TableView = {
+  table: { number: number; status: string }; brand: Brand; canOrder: boolean; paymentMethods: PM[]; account: Account;
+  menu: { categories: { id: string; name: string }[]; products: MenuProduct[]; topProductIds: string[] };
+  trivia: { id: string; prizePoints: number; questions: { id: string; question: string; options: string[] }[] } | null;
+};
+export type DeliveryView = { brand: Brand; menu: TableView["menu"]; paymentMethods: PM[]; delivery: { fee: number; hours: string | null; zones: string | null } };
+
+const PAY_FROM_KIND: Record<string, string> = { cash_table: "cash", cash_register: "cash", transfer: "transfer", wallet: "wallet", link: "link" };
+
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+      <div role="dialog" aria-label={title} className="max-h-[88vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 text-ink sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-4 flex items-center justify-between"><p className="text-lg font-semibold">{title}</p><button onClick={onClose} aria-label="Cerrar" className="rounded-full p-1 hover:bg-soft"><X size={18} /></button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function PaymentDetails({ m }: { m: PM }) {
+  return (
+    <div className="rounded-2xl bg-soft p-3 text-sm">
+      <p className="font-medium">{m.label}</p>
+      {m.details && <p className="mt-1 whitespace-pre-line text-muted">{m.details} <button className="ml-1 inline-flex items-center gap-1 text-brand" onClick={() => { navigator.clipboard?.writeText(m.details!); toast("Copiado", "success"); }}><Copy size={12} /> Copiar</button></p>}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {m.imageUrl && <img src={m.imageUrl} alt={`QR ${m.label}`} className="mt-2 size-40 rounded-xl object-cover" />}
+      {m.url && <a href={m.url} target="_blank" rel="noreferrer noopener" className="btn btn-primary btn-sm mt-2">Pagar con {m.label}</a>}
+    </div>
+  );
+}
+
+function Trivia({ api, trivia }: { api: string; trivia: NonNullable<TableView["trivia"]> }) {
+  const [open, setOpen] = useState(false);
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [result, setResult] = useState<{ score: number; total: number } | null>(null);
+  const send = async () => {
+    try {
+      setResult(await request(`${api}/trivia`, "POST", { answers: Object.entries(answers).map(([questionId, optionIndex]) => ({ questionId, optionIndex })) }));
+    } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
+  };
+  return (
+    <>
+      <button onClick={() => setOpen(true)} className="mb-4 flex w-full items-center gap-3 rounded-2xl p-3 text-left text-white" style={{ background: "var(--brand-500)" }}>
+        <Trophy size={22} /><span><b>¡Trivia en vivo!</b><span className="block text-xs opacity-90">Responde y gana {trivia.prizePoints} puntos para tu mesa</span></span>
+      </button>
+      {open && (
+        <Sheet title="Trivia mesa vs mesa" onClose={() => setOpen(false)}>
+          {result ? <p className="text-center text-lg">Tu mesa acertó <b>{result.score} de {result.total}</b>. ¡Suerte en el ranking!</p> : (
+            <div className="space-y-4">
+              {trivia.questions.map((q, i) => (
+                <fieldset key={q.id}>
+                  <legend className="mb-2 text-sm font-medium">{i + 1}. {q.question}</legend>
+                  <div className="grid grid-cols-2 gap-2">{q.options.map((o, j) => <button key={j} onClick={() => setAnswers({ ...answers, [q.id]: j })} className={`rounded-xl px-3 py-2 text-sm ${answers[q.id] === j ? "bg-brand text-white" : "bg-soft"}`}>{o}</button>)}</div>
+                </fieldset>
+              ))}
+              <button className="btn btn-primary w-full" disabled={Object.keys(answers).length < trivia.questions.length} onClick={send}>Enviar respuestas</button>
+            </div>
+          )}
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+/** Carta pública (QR de mesa o enlace de domicilios). Mobile-first. */
+export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "delivery"; api: string; data: TableView | DeliveryView; reload: () => void }) {
+  const { brand, menu } = data;
+  const theme = THEMES[brand.theme] ?? THEMES.crema;
+  const cur = (n: number) => money(n, brand.currency, brand.locale);
+  const [cat, setCat] = useState<string | null>(null);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [picking, setPicking] = useState<MenuProduct | null>(null);
+  const [pick, setPick] = useState<{ variantId: string | null; modifierIds: string[] }>({ variantId: null, modifierIds: [] });
+  const [sheet, setSheet] = useState<null | "cart" | "account" | "pay" | "review" | "done">(null);
+  const [busy, setBusy] = useState(false);
+  const [customer, setCustomer] = useState({ channel: "delivery", customerName: "", customerPhone: "", address: "", notes: "" });
+  const [doneNumber, setDoneNumber] = useState<number | null>(null);
+  const [review, setReview] = useState({ rating: 0, comment: "" });
+  const byId = useMemo(() => new Map(menu.products.map((p) => [p.id, p])), [menu.products]);
+  const total = cart.reduce((a, l) => a + lineUnit(byId.get(l.productId)!, l) * l.qty, 0);
+  const tv = mode === "table" ? (data as TableView) : null;
+  const canOrder = tv ? tv.canOrder : brand.isOpen;
+  const top = menu.topProductIds.map((id) => byId.get(id)).filter((p): p is MenuProduct => !!p && p.isAvailable);
+  const visible = menu.products.filter((p) => !cat || p.categoryId === cat);
+
+  useEffect(() => { document.documentElement.style.setProperty("--brand-500", brand.primaryColor); }, [brand.primaryColor]);
+
+  const add = (p: MenuProduct, opts = { variantId: null as string | null, modifierIds: [] as string[] }) => {
+    const key = `${p.id}|${opts.variantId}|${opts.modifierIds.join(",")}`;
+    setCart((c) => (c.some((x) => x.key === key) ? c.map((x) => (x.key === key ? { ...x, qty: x.qty + 1 } : x)) : [...c, { key, productId: p.id, qty: 1, notes: "", ...opts }]));
+    toast(`${p.name} agregado`, "success");
+  };
+  const tap = (p: MenuProduct) => {
+    if (!p.isAvailable || !canOrder) return;
+    if (p.variants.length || p.modifiers.length) { setPick({ variantId: p.variants[0]?.id ?? null, modifierIds: [] }); setPicking(p); } else add(p);
+  };
+  const act = async (fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(true);
+    try { await fn(); if (ok) toast(ok, "success"); reload(); return true; } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); return false; } finally { setBusy(false); }
+  };
+  const items = cart.map(({ productId, qty, variantId, modifierIds, notes }) => ({ productId, qty, variantId, modifierIds, notes: notes || null }));
+  const sendOrder = () => act(async () => {
+    const body = mode === "table" ? { items, idempotencyKey: crypto.randomUUID() } : { ...customer, address: customer.channel === "delivery" ? customer.address : null, items, idempotencyKey: crypto.randomUUID() };
+    const o = await request<{ number: number }>(`${api}/orders`, "POST", body);
+    setDoneNumber(o.number); setCart([]); setSheet("done");
+  });
+
+  const Product = ({ p }: { p: MenuProduct }) => (
+    <button onClick={() => tap(p)} disabled={!p.isAvailable} className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left disabled:opacity-50" style={{ background: "rgba(127,127,127,.08)" }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {p.photoUrl ? <img src={p.photoUrl} alt="" className={`size-20 shrink-0 object-cover ${brand.theme === "plato" ? "rounded-full" : "rounded-xl"}`} /> : null}
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold leading-tight">{p.name} {p.spicyLevel ? "🌶".repeat(p.spicyLevel) : ""}</span>
+        {p.description && <span className="mt-0.5 line-clamp-2 block text-xs opacity-70">{p.description}</span>}
+        <span className="mt-1 block text-sm font-semibold">{p.isAvailable ? cur(p.price) : "Agotado"} {p.compareAtPrice ? <s className="ml-1 text-xs opacity-50">{cur(p.compareAtPrice)}</s> : null}</span>
+      </span>
+      {p.isAvailable && canOrder && <span className="grid size-8 shrink-0 place-items-center rounded-full text-white" style={{ background: brand.primaryColor }}><Plus size={16} /></span>}
+    </button>
+  );
+
+  return (
+    <div className="min-h-screen pb-28" style={{ background: theme.bg, color: theme.fg }}>
+      <div className="mx-auto max-w-md">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {brand.coverUrl ? <img src={brand.coverUrl} alt="" className="h-40 w-full object-cover" /> : <div className="h-28" style={{ background: brand.primaryColor }} />}
+        <div className="-mt-8 px-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {brand.logoUrl ? <img src={brand.logoUrl} alt={brand.name} className="size-16 rounded-2xl border-4 border-white object-cover" /> : <div className="grid size-16 place-items-center rounded-2xl border-4 border-white text-lg font-bold text-white" style={{ background: brand.primaryColor }}>{brand.name.slice(0, 2).toUpperCase()}</div>}
+          <h1 className="mt-2 text-2xl font-bold">{brand.name}</h1>
+          <p className="text-sm opacity-70">{tv ? `Menú digital · Mesa ${tv.table.number}` : "Pedidos a domicilio y para llevar"}</p>
+          {brand.welcome && <p className="mt-2 text-sm">{brand.welcome}</p>}
+          {!canOrder && <p className="mt-3 rounded-xl bg-black/5 px-3 py-2 text-sm">En este momento no estamos recibiendo pedidos. Puedes ver la carta.</p>}
+          {mode === "delivery" && (data as DeliveryView).delivery.hours && <p className="mt-2 text-xs opacity-70">Horario: {(data as DeliveryView).delivery.hours}{(data as DeliveryView).delivery.zones ? ` · Zonas: ${(data as DeliveryView).delivery.zones}` : ""}</p>}
+
+          {tv && (
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button disabled={busy} onClick={() => act(() => request(`${api}/call`, "POST", {}), "Avisamos al mesero")} className="flex items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 py-2.5 text-sm font-medium text-ink shadow-sm"><Bell size={16} /> Llamar al mesero</button>
+              <button onClick={() => setSheet("account")} className="flex items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 py-2.5 text-sm font-medium text-ink shadow-sm"><Receipt size={16} /> Mi cuenta {tv.account.total ? `· ${cur(tv.account.total)}` : ""}</button>
+            </div>
+          )}
+          {tv?.trivia && <div className="mt-4"><Trivia api={api} trivia={tv.trivia} /></div>}
+
+          <div className="sticky top-0 z-10 -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 py-2" style={{ background: theme.bg }}>
+            <button onClick={() => setCat(null)} className="shrink-0 rounded-full px-3 py-1.5 text-sm" style={!cat ? { background: brand.primaryColor, color: "white" } : { background: "rgba(127,127,127,.15)" }}>Todos</button>
+            {menu.categories.map((c) => <button key={c.id} onClick={() => setCat(c.id)} className="shrink-0 rounded-full px-3 py-1.5 text-sm" style={cat === c.id ? { background: brand.primaryColor, color: "white" } : { background: "rgba(127,127,127,.15)" }}>{c.name}</button>)}
+          </div>
+          {!cat && top.length > 0 && <><p className="mb-2 mt-4 text-xs font-bold tracking-wider opacity-70">LO MÁS PEDIDO</p><div className="space-y-2">{top.map((p) => <Product key={p.id} p={p} />)}</div></>}
+          {menu.categories.filter((c) => !cat || c.id === cat).map((c) => {
+            const ps = visible.filter((p) => p.categoryId === c.id);
+            return ps.length ? <section key={c.id}><p className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider opacity-70">{c.name}</p><div className="space-y-2">{ps.map((p) => <Product key={p.id} p={p} />)}</div></section> : null;
+          })}
+        </div>
+      </div>
+
+      {cart.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-20 p-4">
+          <button onClick={() => setSheet("cart")} className="mx-auto flex w-full max-w-md items-center justify-between rounded-2xl px-5 py-4 font-semibold text-white shadow-xl" style={{ background: brand.primaryColor }}>
+            <span className="flex items-center gap-2"><ShoppingBag size={18} /> Ver pedido ({cart.reduce((a, l) => a + l.qty, 0)})</span><span>{cur(total)}</span>
+          </button>
+        </div>
+      )}
+
+      {picking && (
+        <Sheet title={picking.name} onClose={() => setPicking(null)}>
+          {!!picking.variants.length && <><p className="label">Tamaño</p><div className="mb-4 space-y-1.5">{picking.variants.map((v) => <label key={v.id} className="flex items-center justify-between rounded-xl bg-soft px-3 py-2 text-sm"><span className="flex items-center gap-2"><input type="radio" checked={pick.variantId === v.id} onChange={() => setPick({ ...pick, variantId: v.id })} /> {v.name}</span>{Number(v.priceDelta) ? `+${cur(v.priceDelta)}` : ""}</label>)}</div></>}
+          {!!picking.modifiers.length && <><p className="label">Extras</p><div className="mb-4 space-y-1.5">{picking.modifiers.map((m) => <label key={m.id} className="flex items-center justify-between rounded-xl bg-soft px-3 py-2 text-sm"><span className="flex items-center gap-2"><input type="checkbox" checked={pick.modifierIds.includes(m.id)} onChange={(e) => setPick({ ...pick, modifierIds: e.target.checked ? [...pick.modifierIds, m.id] : pick.modifierIds.filter((x) => x !== m.id) })} /> {m.name}</span>{Number(m.priceDelta) ? `+${cur(m.priceDelta)}` : ""}</label>)}</div></>}
+          <button className="btn btn-primary w-full" onClick={() => { add(picking, pick); setPicking(null); }}>Agregar · {cur(lineUnit(picking, pick))}</button>
+        </Sheet>
+      )}
+
+      {sheet === "cart" && (
+        <Sheet title="Tu pedido" onClose={() => setSheet(null)}>
+          <ul className="mb-4 space-y-3">{cart.map((l) => {
+            const p = byId.get(l.productId)!;
+            return (
+              <li key={l.key} className="space-y-1">
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="flex-1"><b>{p.name}</b>{l.variantId ? ` (${p.variants.find((v) => v.id === l.variantId)?.name})` : ""}{l.modifierIds.length ? <span className="block text-xs text-muted">{l.modifierIds.map((id) => p.modifiers.find((m) => m.id === id)?.name).join(", ")}</span> : null}</span>
+                  <button className="rounded-full bg-soft p-1" aria-label="Quitar uno" onClick={() => setCart(cart.flatMap((x) => (x.key !== l.key ? [x] : x.qty > 1 ? [{ ...x, qty: x.qty - 1 }] : [])))}><Minus size={14} /></button>
+                  <span className="w-5 text-center">{l.qty}</span>
+                  <button className="rounded-full bg-soft p-1" aria-label="Agregar uno" onClick={() => setCart(cart.map((x) => (x.key === l.key ? { ...x, qty: x.qty + 1 } : x)))}><Plus size={14} /></button>
+                </div>
+                <input className="input h-8 text-xs" placeholder="¿Alguna indicación? (sin cebolla…)" maxLength={200} value={l.notes} onChange={(e) => setCart(cart.map((x) => (x.key === l.key ? { ...x, notes: e.target.value } : x)))} />
+              </li>
+            );
+          })}</ul>
+          {mode === "delivery" && (
+            <div className="mb-4 space-y-2">
+              <div className="grid grid-cols-2 gap-2">{[["delivery", "A domicilio"], ["takeaway", "Para llevar"]].map(([k, l]) => <button key={k} onClick={() => setCustomer({ ...customer, channel: k })} className={`rounded-xl py-2 text-sm ${customer.channel === k ? "bg-brand text-white" : "bg-soft"}`}>{l}</button>)}</div>
+              <input className="input" placeholder="Tu nombre" value={customer.customerName} onChange={(e) => setCustomer({ ...customer, customerName: e.target.value })} />
+              <input className="input" placeholder="Celular / WhatsApp" inputMode="tel" value={customer.customerPhone} onChange={(e) => setCustomer({ ...customer, customerPhone: e.target.value })} />
+              {customer.channel === "delivery" && <input className="input" placeholder="Dirección de entrega" value={customer.address} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} />}
+              {customer.channel === "delivery" && Number((data as DeliveryView).delivery.fee) > 0 && <p className="hint">Envío: {cur((data as DeliveryView).delivery.fee)}</p>}
+            </div>
+          )}
+          <div className="mb-3 flex justify-between font-semibold"><span>Subtotal</span><span>{cur(total)}</span></div>
+          <button className="btn btn-primary w-full" disabled={busy || !canOrder || (mode === "delivery" && (!customer.customerName || !customer.customerPhone || (customer.channel === "delivery" && !customer.address)))} onClick={sendOrder}>Confirmar pedido</button>
+        </Sheet>
+      )}
+
+      {sheet === "done" && (
+        <Sheet title="¡Pedido recibido!" onClose={() => setSheet(null)}>
+          <p className="mb-4">Tu pedido <b>#{doneNumber}</b> ya está en la cocina.</p>
+          {mode === "delivery" && data.paymentMethods.length > 0 && <><p className="label">Cómo pagar</p><div className="space-y-2">{data.paymentMethods.map((m, i) => <PaymentDetails key={i} m={m} />)}</div></>}
+          <button className="btn btn-primary mt-4 w-full" onClick={() => setSheet(tv ? "account" : null)}>{tv ? "Ver mi cuenta" : "Listo"}</button>
+        </Sheet>
+      )}
+
+      {sheet === "account" && tv && (
+        <Sheet title={`Cuenta · Mesa ${tv.table.number}`} onClose={() => setSheet(null)}>
+          {!tv.account.orders.length ? <p className="text-sm text-muted">Aún no hay pedidos en esta mesa.</p> : (
+            <>
+              {tv.account.orders.map((o) => (
+                <div key={o.number} className="mb-3 rounded-2xl bg-soft p-3 text-sm">
+                  <p className="mb-1 flex justify-between font-medium"><span>Pedido #{o.number}</span><span>{ORDER_STATUS[o.status]}</span></p>
+                  {o.items.map((i, k) => <p key={k} className="flex justify-between"><span>{i.qty}× {i.name}{i.variantName ? ` (${i.variantName})` : ""}</span><span>{cur(i.lineTotal)}</span></p>)}
+                </div>
+              ))}
+              <p className="mb-4 flex justify-between text-lg font-bold"><span>Total</span><span>{cur(tv.account.total)}</span></p>
+              {tv.account.payStatus === "claimed" ? <p className="rounded-xl bg-violet-50 px-3 py-2 text-sm text-violet-800">Avisaste que pagaste. El mesero lo confirma en un momento.</p> : (
+                <div className="grid grid-cols-2 gap-2">
+                  <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => request(`${api}/bill`, "POST", {}), "Pediste la cuenta")}>Pedir la cuenta</button>
+                  <button className="btn btn-primary" onClick={() => setSheet("pay")}>Pagar</button>
+                </div>
+              )}
+              <button className="mt-3 w-full text-sm text-muted underline" onClick={() => setSheet("review")}>Calificar el servicio</button>
+            </>
+          )}
+        </Sheet>
+      )}
+
+      {sheet === "pay" && tv && (
+        <Sheet title="¿Cómo quieres pagar?" onClose={() => setSheet("account")}>
+          {!tv.paymentMethods.length ? <p className="text-sm text-muted">Pídele la cuenta a tu mesero.</p> : (
+            <div className="space-y-3">
+              {tv.paymentMethods.map((m, i) => (
+                <div key={i} className="space-y-2">
+                  <PaymentDetails m={m} />
+                  {m.kind !== "cash_table" && m.kind !== "cash_register" ? (
+                    <button className="btn btn-primary btn-sm w-full" disabled={busy} onClick={async () => { if (await act(() => request(`${api}/paid`, "POST", { method: PAY_FROM_KIND[m.kind] }), "¡Gracias! Avisamos al restaurante")) setSheet("review"); }}>Ya pagué con {m.label}</button>
+                  ) : (
+                    <button className="btn btn-secondary btn-sm w-full" disabled={busy} onClick={() => act(() => request(`${api}/bill`, "POST", {}), "El mesero viene a cobrarte")}>Que venga el mesero</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Sheet>
+      )}
+
+      {sheet === "review" && tv && (
+        <Sheet title="¿Cómo estuvo todo?" onClose={() => setSheet(null)}>
+          <div className="mb-3 flex justify-center gap-2">{[1, 2, 3, 4, 5].map((n) => <button key={n} aria-label={`${n} estrellas`} onClick={() => setReview({ ...review, rating: n })}><Star size={32} className={n <= review.rating ? "fill-amber-400 text-amber-400" : "text-line-strong"} /></button>)}</div>
+          <textarea className="input mb-3" placeholder="Cuéntanos (opcional)" maxLength={500} value={review.comment} onChange={(e) => setReview({ ...review, comment: e.target.value })} />
+          <button className="btn btn-primary w-full" disabled={!review.rating || busy} onClick={async () => {
+            setBusy(true);
+            try {
+              const r = await request<{ googleReviewUrl: string | null }>(`${api}/reviews`, "POST", review);
+              toast("¡Gracias por tu opinión!", "success");
+              if (r.googleReviewUrl) window.open(r.googleReviewUrl, "_blank", "noopener");
+              setSheet(null); setReview({ rating: 0, comment: "" });
+            } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); } finally { setBusy(false); }
+          }}>Enviar</button>
+        </Sheet>
+      )}
+    </div>
+  );
+}

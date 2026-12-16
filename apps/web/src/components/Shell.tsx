@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
   Bell, Bike, BookOpen, Boxes, ChefHat, ChevronDown, ClipboardList, Clock, HandCoins, Home, LayoutGrid, LifeBuoy, LogOut, Menu as MenuIcon,
-  PenLine, QrCode, Search, Settings, ToggleRight, Trophy, Wallet, CalendarDays, X, Store, Gift,
+  PenLine, QrCode, Search, Settings, ToggleRight, Trophy, Wallet, CalendarDays, X, Store, Gift, Building2, ShieldCheck,
 } from "lucide-react";
 import { useApi, useAction, useShell } from "@/lib/client";
 import { NAV, type NavKey } from "@/lib/nav";
@@ -16,7 +16,7 @@ import { Modal } from "./ui/primitives";
 
 const ICONS: Record<NavKey, typeof Home> = {
   inicio: Home, pedidos: ClipboardList, tomar: PenLine, domicilios: Bike, caja: Wallet, salon: LayoutGrid, cocina: ChefHat, mesas: QrCode,
-  menu: BookOpen, fidelizacion: Gift, trivia: Trophy, reservas: CalendarDays, inventario: Boxes, turnos: Clock, ajustes: Settings, modulos: ToggleRight, ayuda: LifeBuoy,
+  menu: BookOpen, fidelizacion: Gift, trivia: Trophy, reservas: CalendarDays, inventario: Boxes, turnos: Clock, ajustes: Settings, sucursales: Building2, modulos: ToggleRight, ayuda: LifeBuoy,
 };
 
 function useBase() {

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0] - 2026-12-16
+- feat(branches): crear, editar y desactivar sucursales desde el panel, copiando carta, medios de pago y ajustes; personal asignado por sucursal.
+- feat(platform): panel `/admin` para administradores de Funnelmatic: alta de restaurantes con correo del dueño, módulos por cliente, suspender/reactivar y entrar a cualquier restaurante.
+- docs: guía de publicación en SiteGround.
+
 ## [0.2.0] - 2026-12-16
 - feat(loyalty): Smart Card — registro público `/c/{org}`, tarjeta digital `/card/{token}` con QR, puntos al cobrar (idempotentes por pedido), recompensas y canjes atómicos, ajustes con motivo, premio de trivia a la tarjeta, panel Fidelización (clientes, recompensas, programa) y vínculo de tarjeta desde Caja y desde el menú QR.
 - feat(worker): sincroniza clientes nuevos en GHL con etiqueta `smart-card` y reenvía la tarjeta por WhatsApp si alguien se registra con un celular existente.

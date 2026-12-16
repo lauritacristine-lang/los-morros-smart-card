@@ -6,6 +6,7 @@ import { assertCan, guard } from "../permissions";
 import { hashPin, verifyPin } from "../pin";
 import { branchSettingsIn, brandingIn, memberIn, memberPatchIn, moduleIn, parse, paymentMethodsIn, pinIn } from "../schemas";
 import { enabledModules, inBranch, scope, type TenantContext } from "../tenant";
+import { assertOwnBranches } from "./branches";
 
 export async function getBranchSettings(ctx: TenantContext) {
   const [row] = await ctx.db.select().from(branchSettings).where(inBranch(ctx, branchSettings));
@@ -94,6 +95,7 @@ export async function listMembers(ctx: TenantContext) {
 export async function inviteMember(ctx: TenantContext, input: unknown) {
   assertCan(ctx, "team:manage");
   const data = parse(memberIn, input);
+  await assertOwnBranches(ctx, data.branchIds);
   const email = data.email.toLowerCase();
   const [existing] = await ctx.db.select().from(users).where(eq(users.email, email));
   try {
@@ -111,6 +113,7 @@ export async function inviteMember(ctx: TenantContext, input: unknown) {
 export async function updateMember(ctx: TenantContext, id: string, input: unknown) {
   assertCan(ctx, "team:manage");
   const data = parse(memberPatchIn, input);
+  await assertOwnBranches(ctx, data.branchIds);
   const [m] = await ctx.db.select().from(memberships).where(and(eq(memberships.id, id), eq(memberships.organizationId, ctx.organizationId)));
   if (!m) throw notFound("Miembro");
   if (m.role === "owner" && (data.role && data.role !== "owner" || data.active === false)) {

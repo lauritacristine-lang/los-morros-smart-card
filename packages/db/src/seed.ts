@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createDb, type DB } from "./client";
 import { migrate } from "./migrate";
 import * as s from "./schema";
+import { eq } from "drizzle-orm";
 
 const token = () => randomBytes(12).toString("base64url");
 
@@ -120,7 +121,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   if (existing.length) {
     console.log("La base ya tiene datos. Borra .data/pglite para reiniciar.");
   } else {
-    await seedOrganization(db, { slug: "demo", name: "Restaurante Demo", ownerEmail: "demo@example.com" });
+    const demo = await seedOrganization(db, { slug: "demo", name: "Restaurante Demo", ownerEmail: "demo@example.com" });
+    // En desarrollo, la cuenta demo también administra la plataforma (/admin)
+    await db.update(s.users).set({ isPlatformAdmin: true }).where(eq(s.users.id, demo.owner.id));
     await seedOrganization(db, { slug: "otro", name: "Otro Restaurante", ownerEmail: "otro@example.com", tables: 6 });
     console.log("Listo. Entra con demo@example.com (el enlace de acceso se imprime en la consola del servidor).");
   }

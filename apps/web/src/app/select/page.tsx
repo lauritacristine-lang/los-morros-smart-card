@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { accessibleBranches } from "@fro/core";
+import { users } from "@fro/db";
+import { eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { requireUser } from "@/server/session";
 import { signOutAction } from "@/app/actions";
@@ -10,9 +12,11 @@ export const metadata = { title: "Elige tu restaurante" };
 
 export default async function Select({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const userId = await requireUser();
-  const branches = await accessibleBranches(await db(), userId);
+  const d = await db();
+  const branches = await accessibleBranches(d, userId);
+  const [me] = await d.select({ admin: users.isPlatformAdmin }).from(users).where(eq(users.id, userId));
   const q = await searchParams;
-  if (branches.length === 1 && !q.error) redirect(`/${branches[0].orgSlug}/${branches[0].branchSlug}`);
+  if (branches.length === 1 && !q.error && !me?.admin) redirect(`/${branches[0].orgSlug}/${branches[0].branchSlug}`);
   return (
     <main className="grid min-h-screen place-items-center p-4">
       <div className="card w-full max-w-md">
@@ -29,7 +33,8 @@ export default async function Select({ searchParams }: { searchParams: Promise<{
             ))}
           </ul>
         )}
-        <CreateOrg first={!branches.length} />
+        {me?.admin && <Link href="/admin" className="btn btn-secondary mb-3 w-full">Panel de plataforma</Link>}
+        <CreateOrg first={!branches.length && !me?.admin} />
         <form action={signOutAction} className="mt-4 text-center"><button className="text-sm text-muted hover:text-ink">Cerrar sesión</button></form>
       </div>
     </main>

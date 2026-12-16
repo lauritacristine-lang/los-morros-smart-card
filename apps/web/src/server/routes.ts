@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { branchSettings } from "@fro/db";
 import {
-  assertCan, cash, dashboardSvc, floor, inbox, inventory, loyalty, menu, onboarding, ordersSvc, reservationsSvc, settings, shiftsSvc, trivia,
+  assertCan, branchesSvc, cash, dashboardSvc, floor, inbox, inventory, loyalty, menu, onboarding, ordersSvc, reservationsSvc, settings, shiftsSvc, trivia,
   type OrderFilter, type TenantContext,
 } from "@fro/core";
 import { importMenuFromImage } from "./menu-import";
@@ -42,6 +42,9 @@ export const tenantRoutes: Route<C>[] = [
   ["GET", "members", (c) => settings.listMembers(c)],
   ["POST", "members", (c, r) => settings.inviteMember(c, r.body)],
   ["PATCH", "members/:id", (c, r) => settings.updateMember(c, r.params.id, r.body)],
+  ["GET", "branches", (c) => branchesSvc.listBranches(c)],
+  ["POST", "branches", (c, r) => branchesSvc.createBranch(c, r.body)],
+  ["PATCH", "branches/:id", (c, r) => branchesSvc.updateBranch(c, r.params.id, r.body)],
   ["GET", "modules", (c) => settings.listModules(c)],
   ["PUT", "modules", (c, r) => settings.setModule(c, r.body)],
   ...crud("stations", floor.stationsCrud),

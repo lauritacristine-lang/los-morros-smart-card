@@ -5,6 +5,7 @@ import type { EmailConfig } from "next-auth/providers/email";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { and, eq, isNull } from "drizzle-orm";
 import { accounts, memberships, sessions, users, verificationTokens } from "@fro/db";
+import { platform } from "@fro/core";
 import { db } from "./db";
 
 /** Enlace mágico. Con RESEND_API_KEY se envía por correo; si no, se imprime en la consola del servidor (desarrollo). */
@@ -47,6 +48,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth(async () => {
         if (user.email && user.id) {
           await d.update(memberships).set({ userId: user.id })
             .where(and(eq(memberships.invitedEmail, user.email.toLowerCase()), isNull(memberships.userId)));
+          await platform.syncPlatformAdmin(d, user.id, user.email);
         }
         return true;
       },
@@ -57,9 +59,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth(async () => {
     },
     events: {
       async createUser({ user }) {
-        if (user.email && user.id)
+        if (user.email && user.id) {
           await d.update(memberships).set({ userId: user.id })
             .where(and(eq(memberships.invitedEmail, user.email.toLowerCase()), isNull(memberships.userId)));
+          await platform.syncPlatformAdmin(d, user.id, user.email);
+        }
       },
     },
   };

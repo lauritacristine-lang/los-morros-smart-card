@@ -18,6 +18,12 @@ npm run dev                   # http://localhost:3000
 Entra con `demo@example.com`: el enlace de acceso aparece en la consola del servidor.
 Otro restaurante de prueba: `otro@example.com` (sirve para probar el aislamiento entre organizaciones).
 
+## Producción en SiteGround
+Ver `docs/deployment/SITEGROUND.md`.
+
+## Panel de plataforma
+`/admin`, solo para los correos de `PLATFORM_ADMIN_EMAILS` (en desarrollo, `demo@example.com`): alta de restaurantes, módulos por cliente, suspender y entrar.
+
 ## Con Docker (PostgreSQL + web + worker)
 ```bash
 cp .env.example .env

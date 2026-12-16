@@ -17,6 +17,7 @@ export const NAV = [
   { key: "inventario", path: "inventario", label: "Inventario", module: "inventory", perm: "inventory:manage" },
   { key: "turnos", path: "turnos", label: "Turnos", module: "shifts", perm: "shifts:read" },
   { key: "ajustes", path: "ajustes", label: "Ajustes", module: null, perm: "settings:manage" },
+  { key: "sucursales", path: "sucursales", label: "Sucursales", module: null, perm: "branches:manage" },
   { key: "modulos", path: "modulos", label: "Módulos", module: null, perm: "modules:manage" },
   { key: "ayuda", path: "ayuda", label: "Ayuda", module: null, perm: null },
 ] as const satisfies readonly { key: string; path: string; label: string; module: ModuleKey | null; perm: string | null }[];

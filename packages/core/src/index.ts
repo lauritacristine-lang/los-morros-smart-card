@@ -21,3 +21,5 @@ export * as publicSvc from "./modules/public";
 export * as inbox from "./modules/inbox";
 export type { OrderFilter } from "./modules/orders";
 export * as loyalty from "./modules/loyalty";
+export * as branchesSvc from "./modules/branches";
+export * as platform from "./modules/platform";

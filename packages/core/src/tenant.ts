@@ -24,31 +24,37 @@ export async function enabledModules(db: DB, organizationId: string): Promise<Mo
   return MODULES.filter((m) => byKey.get(m) ?? DEFAULT_MODULES.includes(m));
 }
 
-/** Construye el contexto desde la sesión: valida org, sucursal y membresía en el servidor. */
+/** Construye el contexto desde la sesión: valida org, sucursal y membresía en el servidor.
+ *  Un administrador de la plataforma entra a cualquier restaurante (incluso suspendido) como dueño. */
 export async function resolveTenant(db: DB, userId: string, orgSlug: string, branchSlug: string): Promise<TenantContext> {
-  const [row] = await db
-    .select({ org: organizations, branch: branches, m: memberships })
+  const [target] = await db
+    .select({ org: organizations, branch: branches })
     .from(organizations)
     .innerJoin(branches, and(eq(branches.organizationId, organizations.id), eq(branches.slug, branchSlug)))
-    .innerJoin(memberships, and(eq(memberships.organizationId, organizations.id), eq(memberships.userId, userId)))
     .where(eq(organizations.slug, orgSlug))
     .limit(1);
-  if (!row) {
-    const [u] = await db.select({ admin: users.isPlatformAdmin }).from(users).where(eq(users.id, userId));
-    if (!u?.admin) throw new AppError("FORBIDDEN", "No tienes acceso a esta sucursal");
-    const [o] = await db.select().from(organizations).where(eq(organizations.slug, orgSlug));
-    const [b] = o ? await db.select().from(branches).where(and(eq(branches.organizationId, o.id), eq(branches.slug, branchSlug))) : [];
-    if (!o || !b) throw new AppError("NOT_FOUND", "Sucursal no encontrada");
-    return { db, userId, membershipId: null, organizationId: o.id, organizationSlug: o.slug, branchId: b.id, branchSlug: b.slug, role: "owner", modules: await enabledModules(db, o.id) };
+  const [m] = target
+    ? await db.select().from(memberships).where(and(eq(memberships.organizationId, target.org.id), eq(memberships.userId, userId)))
+    : [];
+  const ctxFor = async (role: Role, membershipId: string | null): Promise<TenantContext> => ({
+    db, userId, membershipId,
+    organizationId: target!.org.id, organizationSlug: target!.org.slug,
+    branchId: target!.branch.id, branchSlug: target!.branch.slug,
+    role, modules: await enabledModules(db, target!.org.id),
+  });
+
+  const memberOk = m && m.active && (!m.branchIds || m.branchIds.includes(target!.branch.id));
+  if (target && memberOk && target.org.status === "active" && (target.branch.active || m.role === "owner")) return ctxFor(m.role, m.id);
+
+  const [u] = await db.select({ admin: users.isPlatformAdmin }).from(users).where(eq(users.id, userId));
+  if (u?.admin) {
+    if (!target) throw new AppError("NOT_FOUND", "Sucursal no encontrada");
+    return ctxFor("owner", m?.id ?? null);
   }
-  if (!row.m.active) throw new AppError("FORBIDDEN", "Tu acceso está desactivado");
-  if (row.m.branchIds && !row.m.branchIds.includes(row.branch.id)) throw new AppError("FORBIDDEN", "No tienes acceso a esta sucursal");
-  return {
-    db, userId, membershipId: row.m.id,
-    organizationId: row.org.id, organizationSlug: row.org.slug,
-    branchId: row.branch.id, branchSlug: row.branch.slug,
-    role: row.m.role, modules: await enabledModules(db, row.org.id),
-  };
+  if (target && m && target.org.status !== "active") throw new AppError("FORBIDDEN", "Este restaurante está suspendido. Contacta a soporte.");
+  if (target && m && !m.active) throw new AppError("FORBIDDEN", "Tu acceso está desactivado");
+  if (target && memberOk && !target.branch.active) throw new AppError("FORBIDDEN", "Esta sucursal está desactivada");
+  throw new AppError("FORBIDDEN", "No tienes acceso a esta sucursal");
 }
 
 /** Sucursales a las que el usuario tiene acceso (para el selector). */
@@ -60,6 +66,7 @@ export async function accessibleBranches(db: DB, userId: string) {
     .innerJoin(branches, eq(branches.organizationId, organizations.id))
     .where(and(eq(memberships.userId, userId), eq(memberships.active, true)));
   return rows
+    .filter((r) => r.org.status === "active" && (r.branch.active || r.m.role === "owner"))
     .filter((r) => !r.m.branchIds || r.m.branchIds.includes(r.branch.id))
     .map((r) => ({ orgSlug: r.org.slug, orgName: r.org.name, branchSlug: r.branch.slug, branchName: r.branch.name, role: r.m.role }));
 }

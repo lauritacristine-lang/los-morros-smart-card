@@ -19,10 +19,12 @@ await page.waitForURL(/enviado/);
 await new Promise((r) => setTimeout(r, 500));
 const link = [...fs.readFileSync(LOG, "utf8").matchAll(/(http\S+callback\/email\S+)/g)].pop()[1];
 await page.goto(link);
+await page.waitForURL(/\/(select|demo\/centro)/);
+if (page.url().includes("/select")) await page.getByRole("link", { name: /Restaurante Demo/ }).click();
 await page.waitForURL(/\/demo\/centro/);
 console.log("login OK →", page.url());
 
-const sections = ["", "fidelizacion", "pedidos", "tomar", "domicilios", "caja", "salon", "cocina", "mesas", "menu", "menu/nuevo", "trivia", "reservas", "inventario", "turnos", "ajustes", "ajustes/pagos", "modulos", "ayuda", "onboarding"];
+const sections = ["", "sucursales", "fidelizacion", "pedidos", "tomar", "domicilios", "caja", "salon", "cocina", "mesas", "menu", "menu/nuevo", "trivia", "reservas", "inventario", "turnos", "ajustes", "ajustes/pagos", "modulos", "ayuda", "onboarding"];
 for (const s of sections) {
   const r = await page.goto(`${BASE}/demo/centro/${s}`);
   await page.waitForLoadState("networkidle");
@@ -123,10 +125,31 @@ console.log("panel fidelización OK");
 
 // Aislamiento: el usuario demo no entra a la otra organización
 const other = await page.request.get(`${BASE}/api/v1/otro/centro/tables`);
-console.log("acceso a otra org →", other.status());
+console.log("acceso a otra org (demo es admin de plataforma, debe ser 200) →", other.status());
 await page.goto(`${BASE}/demo/centro`);
 await page.waitForLoadState("networkidle");
 await page.screenshot({ path: `${OUT}/inicio_final.png`, fullPage: true });
+
+// Sucursales: crear "Mérida Norte" copiando la carta
+await page.setViewportSize({ width: 1440, height: 900 });
+await page.goto(`${BASE}/demo/centro/sucursales`);
+await page.fill('input[placeholder="Ej. Mérida Norte"]', "Mérida Norte");
+await page.getByRole("button", { name: "Crear sucursal" }).click();
+await page.waitForURL(/\/demo\/merida-norte\/mesas/);
+const menuNorte = await (await page.request.get(`${BASE}/api/v1/demo/merida-norte/menu`)).json();
+console.log("sucursal nueva → platos copiados:", menuNorte.data.products.length);
+
+// Panel de plataforma: alta de cliente
+await page.goto(`${BASE}/admin`);
+await page.waitForSelector("text=Restaurantes");
+await page.getByRole("button", { name: "Nuevo restaurante" }).click();
+await page.getByLabel("Nombre del restaurante").fill("Cliente Prueba");
+await page.getByLabel("Nombre del dueño").fill("Dueña Prueba");
+await page.getByLabel(/Correo del dueño/).fill("cliente@example.com");
+await page.getByRole("button", { name: "Crear restaurante" }).click();
+await page.waitForSelector("text=/cliente-prueba");
+await page.screenshot({ path: `${OUT}/admin.png` });
+console.log("panel de plataforma: cliente creado");
 
 // Móvil
 await page.setViewportSize({ width: 390, height: 844 });

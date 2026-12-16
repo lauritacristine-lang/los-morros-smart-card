@@ -105,32 +105,58 @@ function NamedList({ resource, title, extra }: { resource: "stations" | "printer
   );
 }
 
+type Member = { id: string; displayName: string; role: string; active: boolean; email: string | null; invitedEmail: string | null; pending: string | null; branchIds: string[] | null };
+
+function BranchPicker({ branches, value, onChange }: { branches: { id: string; name: string }[]; value: string[] | null; onChange: (v: string[] | null) => void }) {
+  if (branches.length <= 1) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <button type="button" className={`chip py-1 ${value === null ? "bg-brand text-white" : "bg-soft"}`} onClick={() => onChange(null)}>Todas</button>
+      {branches.map((b) => {
+        const on = value?.includes(b.id) ?? false;
+        return <button type="button" key={b.id} className={`chip py-1 ${on ? "bg-brand text-white" : "bg-soft"}`} onClick={() => {
+          const next = on ? (value ?? []).filter((x) => x !== b.id) : [...(value ?? []), b.id];
+          onChange(next.length ? next : null);
+        }}>{b.name}</button>;
+      })}
+    </div>
+  );
+}
+
 function Team() {
   const sh = useShell();
-  const { data } = useApi<{ id: string; displayName: string; role: string; active: boolean; email: string | null; invitedEmail: string | null; pending: string | null }[]>("members");
-  const [f, setF] = useState({ displayName: "", email: "", role: "waiter" });
-  const invite = useAction(() => ["POST", "members", f], { success: "Invitación guardada: la persona entra con su correo", onSuccess: () => setF({ displayName: "", email: "", role: "waiter" }) });
-  const patch = useAction<{ id: string; role?: string; active?: boolean }>((v) => ["PATCH", `members/${v.id}`, { role: v.role, active: v.active }], { success: "Equipo actualizado" });
+  const { data } = useApi<Member[]>("members");
+  const { data: branches } = useApi<{ id: string; name: string; active: boolean }[]>("branches");
+  const [f, setF] = useState<{ displayName: string; email: string; role: string; branchIds: string[] | null }>({ displayName: "", email: "", role: "waiter", branchIds: null });
+  const invite = useAction(() => ["POST", "members", f], { success: "Invitación guardada: la persona entra con su correo", onSuccess: () => setF({ displayName: "", email: "", role: "waiter", branchIds: null }) });
+  const patch = useAction<{ id: string; role?: string; active?: boolean; branchIds?: string[] | null }>((v) => { const { id, ...rest } = v; return ["PATCH", `members/${id}`, rest]; }, { success: "Equipo actualizado" });
   const owner = sh.role === "owner";
+  const list = (branches ?? []).filter((b) => b.active);
   return (
-    <Section title="Equipo y perfiles" desc="Dueño, administrador, mesero y cocina. Cada persona entra con su correo, sin contraseña.">
+    <Section title="Equipo y perfiles" desc="Dueño, administrador, mesero y cocina. Cada persona entra con su correo, sin contraseña. Elige en qué sucursales trabaja.">
       <ul className="mb-4 divide-y divide-line text-sm">{data?.map((m) => (
-        <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-          <span className={m.active ? "" : "text-muted line-through"}><b>{m.displayName}</b> <span className="text-muted">{m.email ?? m.invitedEmail}{!m.pending ? " · invitación pendiente" : ""}</span></span>
-          {owner ? (
-            <span className="flex items-center gap-2">
-              <select className="input h-9 w-auto" value={m.role} onChange={(e) => patch.mutate({ id: m.id, role: e.target.value })} aria-label="Rol">{Object.entries(ROLE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-              <label className="flex items-center gap-1 text-xs">Activo <Switch checked={m.active} onChange={(v) => patch.mutate({ id: m.id, active: v })} label="Activo" /></label>
-            </span>
-          ) : <span className="text-muted">{ROLE[m.role]}</span>}
+        <li key={m.id} className="space-y-2 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className={m.active ? "" : "text-muted line-through"}><b>{m.displayName}</b> <span className="text-muted">{m.email ?? m.invitedEmail}{!m.pending ? " · invitación pendiente" : ""}</span></span>
+            {owner ? (
+              <span className="flex items-center gap-2">
+                <select className="input h-9 w-auto" value={m.role} onChange={(e) => patch.mutate({ id: m.id, role: e.target.value })} aria-label="Rol">{Object.entries(ROLE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                <label className="flex items-center gap-1 text-xs">Activo <Switch checked={m.active} onChange={(v) => patch.mutate({ id: m.id, active: v })} label="Activo" /></label>
+              </span>
+            ) : <span className="text-muted">{ROLE[m.role]}</span>}
+          </div>
+          {owner && m.role !== "owner" && <BranchPicker branches={list} value={m.branchIds} onChange={(v) => patch.mutate({ id: m.id, branchIds: v })} />}
         </li>
       ))}</ul>
       {owner && (
-        <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto]" onSubmit={(e) => { e.preventDefault(); invite.mutate(undefined); }}>
-          <input className="input" required placeholder="Nombre" value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
-          <input className="input" required type="email" placeholder="Correo" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-          <select className="input w-auto" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} aria-label="Rol">{Object.entries(ROLE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-          <button className="btn btn-primary" disabled={invite.isPending}>Invitar</button>
+        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); invite.mutate(undefined); }}>
+          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto]">
+            <input className="input" required placeholder="Nombre" value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
+            <input className="input" required type="email" placeholder="Correo" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+            <select className="input w-auto" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} aria-label="Rol">{Object.entries(ROLE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <button className="btn btn-primary" disabled={invite.isPending}>Invitar</button>
+          </div>
+          <BranchPicker branches={list} value={f.branchIds} onChange={(v) => setF({ ...f, branchIds: v })} />
         </form>
       )}
     </Section>

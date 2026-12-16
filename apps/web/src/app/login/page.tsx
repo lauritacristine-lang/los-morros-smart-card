@@ -11,8 +11,9 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   return (
     <main className="grid min-h-screen place-items-center p-4">
       <div className="card w-full max-w-sm">
-        <div className="mb-6 grid size-12 place-items-center rounded-2xl bg-brand text-lg font-bold text-white">R</div>
-        <h1 className="h1">Entra a tu restaurante</h1>
+        <div className="mb-6 grid size-12 place-items-center rounded-2xl bg-brand text-lg font-bold text-white">{(process.env.PLATFORM_NAME ?? "Restaurant OS").slice(0, 1)}</div>
+        <p className="text-sm font-medium text-muted">{process.env.PLATFORM_NAME ?? "Restaurant OS"}</p>
+        <h1 className="h1">Entra a la plataforma</h1>
         {q.enviado ? (
           <p className="sub mt-2">Te enviamos un enlace de acceso a tu correo. Ábrelo en este dispositivo. Vence en 15 minutos.</p>
         ) : (

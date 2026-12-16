@@ -14,3 +14,6 @@
 | D10 | 2026-12-16 | Enlace mágico vía Resend (HTTP) en producción; consola en desarrollo | Sin dependencia SMTP; `EMAIL_DEV_CONSOLE` solo para pruebas locales. |
 | D11 | 2026-12-16 | Imágenes en disco (`UPLOAD_DIR`) con validación de bytes mágicos | S3 queda como adaptador pendiente; la interfaz `saveImage` no cambia. |
 | D12 | 2026-12-16 | API de tenant en una ruta catch-all `/api/v1/[org]/[branch]/...` con tabla de rutas | Un solo punto valida sesión, origen, rate limit y tenant. |
+| D13 | 2026-12-16 | Producción en SiteGround (proyecto Node.js + PostgreSQL de Site Tools) | Laura ya usa SiteGround; soporta Node.js en GrowBig+ y PostgreSQL. Ver `docs/deployment/SITEGROUND.md`. |
+| D14 | 2026-12-16 | Administradores de plataforma por `PLATFORM_ADMIN_EMAILS` | Sin rol editable desde la UI: evita escalar privilegios desde un restaurante. |
+| D15 | 2026-12-16 | Sucursal nueva copia carta, pagos y ajustes; no copia mesas, inventario, caja ni turnos | Lo operativo es propio de cada local. |

@@ -4,15 +4,15 @@ Copia de trabajo de la lista que Laura revisa en la hoja "Pendientes Restaurant 
 
 ## Alta
 1. PR de `develop` a `main` (v0.2.0).
-2. Crear y administrar sucursales desde el panel (Los Morros: 9). Hoy solo por base de datos.
-3. Panel de administrador Funnelmatic: alta de restaurantes, módulos y uso.
-4. Hosting de producción: SiteGround compartido no corre Node.js estable → Vercel / Railway / Render + PostgreSQL gestionado.
+2. ~~Sucursales desde el panel~~ ✅ v0.3.0
+3. ~~Panel de plataforma Funnelmatic~~ ✅ v0.3.0
+4. Publicar en SiteGround (Node.js + PostgreSQL): guía lista en `docs/deployment/SITEGROUND.md`; falta hacerlo con acceso a la cuenta.
 5. Llaves de producción: AUTH_SECRET, RESEND_API_KEY, Google OAuth.
 6. Respaldo diario de la base.
-7. Smart Card: pase de Apple Wallet / Google Wallet.
-8. Smart Card: campañas por WhatsApp a clientes con permiso.
-9. Sincronizar reservas con calendarios de GHL.
-10. Dividir la cuenta y pagar por persona (plan Mesa de DeepPilot).
+7. Smart Card: pase de Apple Wallet / Google Wallet. → fase posterior
+8. Smart Card: campañas por WhatsApp a clientes con permiso. → fase posterior
+9. Sincronizar reservas con calendarios de GHL. → fase posterior (GHL)
+10. Dividir la cuenta y pagar por persona (plan Mesa de DeepPilot). → fase posterior
 
 ## Media
 11. Venta en mostrador (flujo completo).

@@ -12,8 +12,9 @@
 | 06 Integraciones | 🟡 Adaptadores con sandbox: IA, WhatsApp, GHL, cifrado, webhooks firmados. Worker con reintentos |
 | 06b Fidelización (Smart Card) | ✅ Tarjeta digital con QR, registro público, puntos al cobrar, recompensas, canjes, trivia, panel y sincronización a GHL vía worker |
 | 06c Extensiones (CRM completo, agente IA, marketing, analítica) | ⏳ No iniciadas (detrás de feature flags) |
-| 07 QA | 🟡 30 pruebas + e2e en navegador (incluye Smart Card). Falta regresión visual |
-| 08 Repo y docs | ✅ README, Docker, CI |
+| 07 QA | 🟡 35 pruebas + e2e en navegador (incluye Smart Card). Falta regresión visual |
+| 06d Sucursales y plataforma | ✅ Sucursales desde el panel y panel `/admin` de Funnelmatic |
+| 08 Repo y docs | ✅ README, Docker, CI, guía SiteGround |
 
 ## Siguientes pasos sugeridos
 1. Pase de Apple/Google Wallet para la Smart Card y campañas por WhatsApp a clientes con opt-in.

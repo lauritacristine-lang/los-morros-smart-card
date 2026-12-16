@@ -57,6 +57,9 @@ export const organizations = pgTable("organizations", {
   id: id(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
+  /** active | suspended (solo la plataforma la cambia) */
+  status: text("status").$type<"active" | "suspended">().notNull().default("active"),
+  contactEmail: text("contact_email"),
   createdAt: created(),
   updatedAt: updated(),
 });
@@ -78,6 +81,7 @@ export const branches = pgTable(
     slug: text("slug").notNull(),
     address: text("address"),
     phone: text("phone"),
+    active: boolean("active").notNull().default(true),
     createdAt: created(),
   },
   (t) => [uniqueIndex("branches_org_slug").on(t.organizationId, t.slug)],

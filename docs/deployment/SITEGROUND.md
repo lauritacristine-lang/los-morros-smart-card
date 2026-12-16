@@ -1,0 +1,55 @@
+# Publicar en SiteGround (Node.js)
+
+SiteGround corre proyectos Node.js en los planes **GrowBig** (hasta 5), **GoGeek** (hasta 10) y **Cloud**; StartUp no los incluye. Se conecta el repositorio de GitHub o se sube un zip, las variables de entorno se ponen en el panel y la base **PostgreSQL** se crea en Site Tools.
+
+> Los nombres exactos de menús pueden variar: confirma cada paso en Site Tools. Lo que sigue es lo que la app necesita.
+
+## 1. Base de datos
+1. Site Tools → bases de datos → crea una **PostgreSQL** (no MySQL).
+2. Arma la URL: `postgres://USUARIO:CLAVE@HOST:5432/NOMBRE_BD` → será `DATABASE_URL`.
+3. Las tablas se crean solas en el primer arranque (`AUTO_MIGRATE=true`). Para hacerlo a mano: `npm run db:migrate`.
+4. **No** corras `npm run db:seed` en producción: carga datos de prueba.
+
+## 2. Proyecto Node.js (la app web)
+| Campo | Valor |
+|---|---|
+| Origen | GitHub → `lauritacristine-lang/los-morros-smart-card`, rama `main` (o `develop` para un entorno de pruebas) |
+| Carpeta | raíz del repositorio (es un monorepo; los scripts de la raíz llaman a `apps/web`) |
+| Node | 22 |
+| Gestor | npm |
+| Instalar | `npm ci` |
+| Compilar | `npm run build` |
+| Arrancar | `npm start` |
+
+## 3. Variables de entorno (en el panel, nunca en el repo)
+| Variable | Valor |
+|---|---|
+| `DATABASE_URL` | la del paso 1 |
+| `AUTH_SECRET` | 32+ caracteres aleatorios (`openssl rand -base64 32`) |
+| `AUTH_URL` / `APP_URL` | la URL pública, ej. `https://app.funnelmatic.co` |
+| `PLATFORM_NAME` | `Funnelmatic Restaurant OS` |
+| `PLATFORM_ADMIN_EMAILS` | tu correo (y el de tu equipo), separados por coma |
+| `RESEND_API_KEY`, `EMAIL_FROM` | para enviar los enlaces de acceso. Sin esto nadie puede entrar en producción |
+| `UPLOAD_DIR` | carpeta persistente para fotos (ver punto 6) |
+| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | opcional, entrar con Google |
+| `ANTHROPIC_API_KEY` | opcional, importar menú con IA |
+| `GHL_PRIVATE_TOKEN`, `GHL_LOCATION_ID` | opcional, sincronizar Smart Card con GHL |
+| `ENCRYPTION_KEY` | 32 bytes en base64 (`openssl rand -base64 32`) |
+
+## 4. Dominio y HTTPS
+Apunta un subdominio (ej. `app.funnelmatic.co`) al proyecto y activa el certificado. Las cartas QR quedarán como `https://app.funnelmatic.co/m/...`: **define el dominio antes de imprimir QR**.
+
+## 5. Primer ingreso
+1. Entra a `/login` con un correo de `PLATFORM_ADMIN_EMAILS` → recibes el enlace por correo.
+2. Ve a `/admin` → **Nuevo restaurante** → Los Morros, correo del dueño, primera sucursal y módulos.
+3. Entra al restaurante → **Sucursales** para crear las demás copiando la carta.
+
+## 6. Fotos subidas
+La app guarda las imágenes en `UPLOAD_DIR`. Confirma con SiteGround que esa carpeta **sobrevive a cada nuevo despliegue**; si no, hay que mover las imágenes a S3/R2 (en `BACKLOG.md`).
+
+## 7. Worker (opcional)
+Para GHL y WhatsApp, crea un **segundo proyecto Node.js** con el mismo repositorio y variables, y arranque `npm run worker`. Sin worker la app funciona; los eventos quedan en cola.
+
+## 8. Respaldos y actualizaciones
+- Activa los respaldos diarios de la base en SiteGround.
+- Cada push a la rama conectada vuelve a desplegar. Las migraciones nuevas se aplican solas al arrancar.

@@ -30,4 +30,4 @@ Ver `docs/architecture/ARCHITECTURE.md` y `DECISIONS.md`.
 `npm test` (Vitest, PGlite real, incluye aislamiento de tenants y máquinas de estado) · `npm run typecheck` · `npm run build` · `npm run e2e` (Playwright, requiere navegador).
 
 ## Estado
-Ver `PROJECT_STATUS.md` y `BACKLOG.md`. Versión 0.2.0: 20 pantallas + carta QR + domicilios + Smart Card (fidelización) funcionando; CRM completo, agente IA, marketing y analítica sin iniciar.
+Ver `PROJECT_STATUS.md` y `BACKLOG.md`. Versión 0.3.0: 21 pantallas + carta QR + domicilios + Smart Card + sucursales + panel `/admin` funcionando; producción objetivo: SiteGround; CRM completo, agente IA, marketing y analítica sin iniciar.

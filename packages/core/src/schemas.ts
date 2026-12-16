@@ -161,7 +161,7 @@ export const paymentMethodsIn = z.object({
 });
 
 export const memberIn = z.object({ displayName: name, email: z.email(), role: z.enum(ROLES), branchIds: z.array(uuid).nullable().optional() });
-export const memberPatchIn = z.object({ role: z.enum(ROLES).optional(), active: z.boolean().optional(), displayName: name.optional() });
+export const memberPatchIn = z.object({ role: z.enum(ROLES).optional(), active: z.boolean().optional(), displayName: name.optional(), branchIds: z.array(uuid).nullable().optional() });
 export const moduleIn = z.object({ module: z.enum(MODULES), enabled: z.boolean() });
 export const reviewIn = z.object({ rating: z.coerce.number().int().min(1).max(5), comment: optText(500), orderId: uuid.optional() });
 export const claimPaidIn = z.object({ method: z.enum(PAYMENT_METHOD_KEYS) });

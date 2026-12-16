@@ -6,14 +6,14 @@ export const PERMISSIONS = [
   "dashboard:read", "orders:read", "orders:create", "orders:transition", "orders:cancel",
   "kitchen:read", "floor:read", "floor:update", "cash:read", "cash:operate", "payments:record",
   "tables:manage", "menu:read", "menu:manage", "reservations:manage", "inventory:manage",
-  "shifts:read", "shifts:manage", "trivia:manage", "settings:read", "settings:manage", "team:manage", "modules:manage",
+  "shifts:read", "shifts:manage", "trivia:manage", "settings:read", "settings:manage", "team:manage", "modules:manage", "branches:manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 const ALL = new Set<Permission>(PERMISSIONS);
 const MATRIX: Record<Role, Set<Permission>> = {
   owner: ALL,
-  admin: new Set(PERMISSIONS.filter((p) => p !== "modules:manage" && p !== "team:manage")),
+  admin: new Set(PERMISSIONS.filter((p) => !["modules:manage", "team:manage", "branches:manage"].includes(p))),
   waiter: new Set<Permission>([
     "orders:read", "orders:create", "orders:transition", "kitchen:read", "floor:read", "floor:update",
     "payments:record", "cash:read", "menu:read", "reservations:manage", "shifts:read", "settings:read",

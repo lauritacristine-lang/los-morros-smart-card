@@ -7,7 +7,7 @@ Copia de trabajo de la lista que Laura revisa en la hoja "Pendientes Restaurant 
 2. ~~Sucursales desde el panel~~ ✅ v0.3.0
 3. ~~Panel de plataforma Funnelmatic~~ ✅ v0.3.0
 4. Publicar en SiteGround (Node.js + PostgreSQL): guía lista en `docs/deployment/SITEGROUND.md`; falta hacerlo con acceso a la cuenta.
-5. Llaves de producción: AUTH_SECRET, RESEND_API_KEY, Google OAuth.
+5. Llaves de producción: AUTH_SECRET, correo SMTP del dominio de Los Morros (EMAIL_SERVER), Google OAuth opcional.
 6. Respaldo diario de la base.
 7. Smart Card: pase de Apple Wallet / Google Wallet. → fase posterior
 8. Smart Card: campañas por WhatsApp a clientes con permiso. → fase posterior

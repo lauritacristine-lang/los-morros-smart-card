@@ -26,10 +26,11 @@ SiteGround corre proyectos Node.js en los planes **GrowBig** (hasta 5), **GoGeek
 |---|---|
 | `DATABASE_URL` | la del paso 1 |
 | `AUTH_SECRET` | 32+ caracteres aleatorios (`openssl rand -base64 32`) |
-| `AUTH_URL` / `APP_URL` | la URL pública, ej. `https://app.funnelmatic.co` |
-| `PLATFORM_NAME` | `Funnelmatic Restaurant OS` |
+| `AUTH_URL` / `APP_URL` | la URL pública, ej. `https://pedidos.<dominio-de-los-morros>` |
+| `PLATFORM_NAME` | el nombre que ve el equipo al entrar, ej. `Los Morros` |
 | `PLATFORM_ADMIN_EMAILS` | tu correo (y el de tu equipo), separados por coma |
-| `RESEND_API_KEY`, `EMAIL_FROM` | para enviar los enlaces de acceso. Sin esto nadie puede entrar en producción |
+| `EMAIL_SERVER`, `EMAIL_FROM` | para enviar los enlaces de acceso por SMTP (ver punto 5). Sin esto nadie puede entrar en producción |
+| `EMAIL_BRAND_COLOR` | opcional, color del botón del correo (ej. `#B4441F`) |
 | `UPLOAD_DIR` | carpeta persistente para fotos (ver punto 6) |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | opcional, entrar con Google |
 | `ANTHROPIC_API_KEY` | opcional, importar menú con IA |
@@ -37,19 +38,29 @@ SiteGround corre proyectos Node.js en los planes **GrowBig** (hasta 5), **GoGeek
 | `ENCRYPTION_KEY` | 32 bytes en base64 (`openssl rand -base64 32`) |
 
 ## 4. Dominio y HTTPS
-Apunta un subdominio (ej. `app.funnelmatic.co`) al proyecto y activa el certificado. Las cartas QR quedarán como `https://app.funnelmatic.co/m/...`: **define el dominio antes de imprimir QR**.
+Apunta un subdominio del dominio de Los Morros (ej. `pedidos.<dominio>` o `app.<dominio>`) al proyecto y activa el certificado. Las cartas QR quedarán como `https://<subdominio>/m/...`: **define el dominio antes de imprimir QR**.
 
-## 5. Primer ingreso
+## 5. Correo de acceso (SMTP)
+No hace falta Resend: sirve cualquier correo con SMTP del dominio.
+1. Site Tools → Email → crea una cuenta, ej. `acceso@<dominio-de-los-morros>`.
+2. En la configuración del correo (Mail Configuration) copia el servidor SMTP, el puerto (normalmente 465 con SSL) y la contraseña.
+3. `EMAIL_SERVER=smtps://acceso%40dominio.com:CLAVE@SERVIDOR_SMTP:465` — la `@` del usuario se escribe `%40`, y cualquier símbolo de la clave también va codificado.
+4. `EMAIL_FROM=Los Morros <acceso@dominio.com>`
+5. Para que no caiga en spam, revisa que el dominio tenga SPF y DKIM activos (SiteGround los configura para su correo).
+
+También funciona con Google Workspace (`smtps://usuario:CONTRASEÑA_DE_APLICACIÓN@smtp.gmail.com:465`) o con el SMTP de GHL/Mailgun.
+
+## 6. Primer ingreso
 1. Entra a `/login` con un correo de `PLATFORM_ADMIN_EMAILS` → recibes el enlace por correo.
 2. Ve a `/admin` → **Nuevo restaurante** → Los Morros, correo del dueño, primera sucursal y módulos.
 3. Entra al restaurante → **Sucursales** para crear las demás copiando la carta.
 
-## 6. Fotos subidas
+## 7. Fotos subidas
 La app guarda las imágenes en `UPLOAD_DIR`. Confirma con SiteGround que esa carpeta **sobrevive a cada nuevo despliegue**; si no, hay que mover las imágenes a S3/R2 (en `BACKLOG.md`).
 
-## 7. Worker (opcional)
+## 8. Worker (opcional)
 Para GHL y WhatsApp, crea un **segundo proyecto Node.js** con el mismo repositorio y variables, y arranque `npm run worker`. Sin worker la app funciona; los eventos quedan en cola.
 
-## 8. Respaldos y actualizaciones
+## 9. Respaldos y actualizaciones
 - Activa los respaldos diarios de la base en SiteGround.
 - Cada push a la rama conectada vuelve a desplegar. Las migraciones nuevas se aplican solas al arrancar.

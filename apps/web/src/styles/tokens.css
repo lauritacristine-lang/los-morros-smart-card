@@ -1,0 +1,52 @@
+/* Tokens del sistema de diseño. El tema de cada organización sobrescribe --brand-* en <html>. */
+:root {
+  /* Marca (tema por defecto, neutral) */
+  --brand-500: #0f766e;
+  --brand-600: color-mix(in oklab, var(--brand-500) 85%, black);
+  --brand-50: color-mix(in oklab, var(--brand-500) 8%, white);
+  --brand-100: color-mix(in oklab, var(--brand-500) 16%, white);
+  --brand-ink: color-mix(in oklab, var(--brand-500) 55%, black);
+  --brand-contrast: #ffffff;
+
+  /* Neutros (estructura) */
+  --bg: #faf7f5;
+  --surface: #ffffff;
+  --surface-soft: #f5f0ec;
+  --border: #efe7e1;
+  --border-control: #e8dfd8;
+  --text: #16181f;
+  --text-nav: #2a2d36;
+  --muted: #6b6f7b;
+
+  /* Estados */
+  --success: #16a34a;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --info: #2563eb;
+
+  /* Mesas */
+  --t-free: #16a34a;
+  --t-occupied: #2563eb;
+  --t-ordered: #d97706;
+  --t-ready: var(--brand-500);
+  --t-awaiting: #7c3aed;
+  --t-bill: #db2777;
+
+  /* Layout y geometría */
+  --sidebar-w: 260px;
+  --header-h: 76px;
+  --r-card: 20px;
+  --r-panel: 22px;
+  --r-nav: 16px;
+  --r-control: 12px;
+  --h-control: 40px;
+  --h-control-sm: 32px;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur: 150ms;
+
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --z-header: 30;
+  --z-drawer: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+}

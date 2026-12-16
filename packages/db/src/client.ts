@@ -20,15 +20,16 @@ export function createDb(opts: { url?: string; dataDir?: string; memory?: boolea
   return drizzlePglite(new PGlite(dir), { schema, casing: "snake_case" });
 }
 
-function findDataDir() {
-  // Sube hasta la raíz del monorepo para compartir datos entre web, worker y scripts
+/** Raíz del monorepo (donde está CLAUDE.md), para compartir datos entre web, worker y scripts */
+export function repoRoot() {
   let dir = process.cwd();
-  for (let i = 0; i < 5; i++) {
-    if (fs.existsSync(path.join(dir, "CLAUDE.md"))) return path.join(dir, ".data", "pglite");
+  for (let i = 0; i < 6; i++) {
+    if (fs.existsSync(path.join(dir, "CLAUDE.md"))) return dir;
     dir = path.dirname(dir);
   }
-  return path.join(process.cwd(), ".data", "pglite");
+  return process.cwd();
 }
+const findDataDir = () => path.join(repoRoot(), ".data", "pglite");
 
 const g = globalThis as unknown as { __froDb?: DB };
 export function getDb(): DB {

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { branches, featureFlags, memberships, MODULES, organizations, users, type DB, type ModuleKey, type Role } from "@fro/db";
+import { branches, branchSettings, brandingSettings, brands, featureFlags, memberships, MODULES, organizations, users, type DB, type ModuleKey, type Role } from "@fro/db";
 import { AppError } from "./errors";
 
 export type TenantContext = {
@@ -70,3 +70,21 @@ export const inOrg = (ctx: TenantContext, t: any) => eq(t.organizationId, ctx.or
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const inBranch = (ctx: TenantContext, t: any) => and(eq(t.organizationId, ctx.organizationId), eq(t.branchId, ctx.branchId))!;
 export const scope = (ctx: TenantContext) => ({ organizationId: ctx.organizationId, branchId: ctx.branchId });
+
+/** Alta de un restaurante nuevo (registro): organización, marca, sucursal y membresía de dueño. */
+export async function createOrganization(db: DB, userId: string, input: { name: string; branchName?: string; displayName?: string }) {
+  const name = input.name.trim().slice(0, 120);
+  if (name.length < 2) throw new AppError("VALIDATION_ERROR", "Escribe el nombre del restaurante");
+  const base = name.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "restaurante";
+  return db.transaction(async (tx) => {
+    let slug = base;
+    for (let i = 2; (await tx.select({ id: organizations.id }).from(organizations).where(eq(organizations.slug, slug))).length; i++) slug = `${base}-${i}`;
+    const [o] = await tx.insert(organizations).values({ name, slug }).returning();
+    const [brand] = await tx.insert(brands).values({ organizationId: o.id, name }).returning();
+    const [b] = await tx.insert(branches).values({ organizationId: o.id, brandId: brand.id, name: input.branchName?.trim() || "Principal", slug: "principal" }).returning();
+    await tx.insert(memberships).values({ organizationId: o.id, userId, displayName: input.displayName?.trim() || "Dueño", role: "owner" });
+    await tx.insert(brandingSettings).values({ organizationId: o.id, displayName: name });
+    await tx.insert(branchSettings).values({ organizationId: o.id, branchId: b.id });
+    return { orgSlug: o.slug, branchSlug: b.slug };
+  });
+}

@@ -19,3 +19,4 @@ export * as dashboardSvc from "./modules/dashboard";
 export * as onboarding from "./modules/onboarding";
 export * as publicSvc from "./modules/public";
 export * as inbox from "./modules/inbox";
+export type { OrderFilter } from "./modules/orders";

@@ -16,6 +16,8 @@ export const tableIn = z.object({
   seats: z.coerce.number().int().min(1).max(16),
   zoneId: uuid.nullable().optional(),
   shape: z.enum(TABLE_SHAPES).default("square"),
+  posX: z.coerce.number().int().min(0).max(4000).nullable().optional(),
+  posY: z.coerce.number().int().min(0).max(4000).nullable().optional(),
 });
 export const tableStatusIn = z.object({ status: z.enum(TABLE_STATUSES) });
 export const stationIn = z.object({ name });

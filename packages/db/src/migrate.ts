@@ -1,14 +1,13 @@
-import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
+import { migrate as migrateDrizzle } from "drizzle-orm/pglite/migrator";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createDb, type DB } from "./client";
+import { createDb, repoRoot, type DB } from "./client";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-export const migrationsFolder = path.join(here, "..", "migrations");
+export const migrationsFolder = () => path.join(repoRoot(), "packages", "db", "migrations");
 
 export async function migrate(db: DB) {
   // El migrador de pglite y el de postgres-js comparten la misma API
-  await migratePglite(db, { migrationsFolder });
+  await migrateDrizzle(db, { migrationsFolder: migrationsFolder() });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

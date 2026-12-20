@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { createDb, ingredients, integrations, qrCodes, recipeItems, stations, type DB } from "@fro/db";
+import { createDb, ingredients, integrations, outboxEvents, qrCodes, recipeItems, stations, type DB } from "@fro/db";
 import { migrate } from "../../db/src/migrate";
 import { seedOrganization } from "../../db/src/seed";
-import { AppError, bar, branchesSvc, cash, floor, integrationsSvc, menu, ordersSvc, publicSvc, reportsSvc, resolveTenant, settings, type TenantContext } from "./index";
+import { AppError, createOutboxRunner, bar, branchesSvc, cash, floor, integrationsSvc, menu, ordersSvc, publicSvc, reportsSvc, resolveTenant, settings, type TenantContext } from "./index";
 
 let db: DB;
 let A: Awaited<ReturnType<typeof seedOrganization>>;
@@ -172,5 +172,20 @@ describe("mostrador, barra y reportes", () => {
     await expectCode(reportsSvc.salesReport({ ...ctxA, role: "waiter" }, { from: d, to: d }), "FORBIDDEN");
     await expectCode(reportsSvc.salesReport(ctxA, { from: "2020-01-01", to: d }), "VALIDATION_ERROR");
     expect((await reportsSvc.salesReport(ctxB, { from: d, to: d })).summary.sales).toBe(0);
+  });
+});
+
+describe("cola de eventos dentro de la app", () => {
+  it("procesa los eventos pendientes una sola vez", async () => {
+    const pending = await db.select().from(outboxEvents).where(eq(outboxEvents.status, "pending"));
+    expect(pending.length).toBeGreaterThan(0);
+    const a = createOutboxRunner(db), b = createOutboxRunner(db);
+    const [n1, n2] = await Promise.all([a.tick(), b.tick()]);
+    let total = n1 + n2;
+    for (let i = 0; i < 20; i++) { const n = await a.tick(); total += n; if (!n) break; }
+    expect(total).toBe(pending.length);
+    const left = await db.select().from(outboxEvents).where(eq(outboxEvents.status, "pending"));
+    expect(left).toHaveLength(0);
+    expect(await a.tick()).toBe(0);
   });
 });

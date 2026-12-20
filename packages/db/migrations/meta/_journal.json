@@ -22,6 +22,27 @@
       "when": 1797443594870,
       "tag": "0002_platform",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797774173231,
+      "tag": "0003_operacion_mesa_integraciones_carta",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797774590428,
+      "tag": "0004_mostrador_barra",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797774847136,
+      "tag": "0005_impresion",
+      "breakpoints": true
     }
   ]
 }

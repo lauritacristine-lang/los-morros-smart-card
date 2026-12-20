@@ -1,6 +1,7 @@
 import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { diningTables, notifications, orders, products } from "@fro/db";
 import { assertCan } from "../permissions";
+import { inMenu } from "../menu-scope";
 import { inBranch, type TenantContext } from "../tenant";
 
 export async function headerCounts(ctx: TenantContext) {
@@ -27,7 +28,7 @@ export async function search(ctx: TenantContext, q: string) {
   const like = `%${term.replace(/[%_]/g, "")}%`;
   const num = Number(term.replace("#", ""));
   const [p, t, o] = await Promise.all([
-    ctx.db.select({ id: products.id, name: products.name, price: products.price }).from(products).where(and(inBranch(ctx, products), ilike(products.name, like))).limit(6),
+    ctx.db.select({ id: products.id, name: products.name, price: products.price }).from(products).where(and(await inMenu(ctx, products), ilike(products.name, like))).limit(6),
     Number.isFinite(num) && num > 0
       ? ctx.db.select({ id: diningTables.id, number: diningTables.number, status: diningTables.status }).from(diningTables).where(and(inBranch(ctx, diningTables), eq(diningTables.number, num))).limit(3)
       : Promise.resolve([]),

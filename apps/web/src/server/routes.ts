@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { branchSettings } from "@fro/db";
 import {
-  assertCan, branchesSvc, cash, dashboardSvc, floor, inbox, inventory, loyalty, menu, onboarding, ordersSvc, reservationsSvc, settings, shiftsSvc, trivia,
+  assertCan, bar, branchesSvc, cash, integrationsSvc, printSvc, reportsSvc, dashboardSvc, floor, inbox, inventory, loyalty, menu, onboarding, ordersSvc, reservationsSvc, settings, shiftsSvc, trivia,
   type OrderFilter, type TenantContext,
 } from "@fro/core";
 import { importMenuFromImage } from "./menu-import";
@@ -45,6 +45,22 @@ export const tenantRoutes: Route<C>[] = [
   ["GET", "branches", (c) => branchesSvc.listBranches(c)],
   ["POST", "branches", (c, r) => branchesSvc.createBranch(c, r.body)],
   ["PATCH", "branches/:id", (c, r) => branchesSvc.updateBranch(c, r.params.id, r.body)],
+  ["POST", "orders/:id/print", (c, r) => printSvc.reprint(c, r.params.id, b(r).kind === "receipt" ? "receipt" : "kitchen")],
+  ["POST", "printers/:id/test", (c, r) => printSvc.testPrinter(c, r.params.id)],
+  ["GET", "print/status", (c) => printSvc.printStatus(c)],
+  ["POST", "print/bridge-token", (c) => printSvc.rotateBridgeToken(c)],
+  ["POST", "counter/sale", (c, r) => bar.counterSale(c, r.body)],
+  ["GET", "tabs", (c) => bar.listTabs(c)],
+  ["POST", "tabs", (c, r) => bar.openTab(c, r.body)],
+  ["POST", "tabs/:id/pay", (c, r) => bar.payTab(c, r.params.id, r.body)],
+  ["POST", "tabs/:id/close", (c, r) => bar.closeTab(c, r.params.id)],
+  ["GET", "reports/sales", (c, r) => reportsSvc.salesReport(c, Object.fromEntries(r.query))],
+  ["GET", "shared-menu", (c) => branchesSvc.getSharedMenu(c)],
+  ["PUT", "shared-menu", (c, r) => branchesSvc.setSharedMenu(c, r.body)],
+  ["GET", "integrations", (c) => integrationsSvc.listIntegrations(c)],
+  ["PUT", "integrations/:provider", (c, r) => integrationsSvc.saveIntegration(c, r.params.provider, r.body)],
+  ["DELETE", "integrations/:provider", (c, r) => integrationsSvc.removeIntegration(c, r.params.provider)],
+  ["POST", "integrations/:provider/test", (c, r) => integrationsSvc.testIntegration(c, r.params.provider)],
   ["GET", "modules", (c) => settings.listModules(c)],
   ["PUT", "modules", (c, r) => settings.setModule(c, r.body)],
   ...crud("stations", floor.stationsCrud),
@@ -78,6 +94,7 @@ export const tenantRoutes: Route<C>[] = [
   ["PUT", "products/:id", (c, r) => menu.saveProduct(c, r.params.id, r.body)],
   ["DELETE", "products/:id", (c, r) => menu.deleteProduct(c, r.params.id)],
   ["POST", "products/:id/availability", (c, r) => menu.setAvailability(c, r.params.id, !!b(r).isAvailable)],
+  ["POST", "products/:id/branch-price", (c, r) => menu.setBranchPrice(c, r.params.id, r.body)],
 
   // Pedidos, cocina
   ["GET", "orders", (c, r) => ordersSvc.listOrders(c, { filter: (r.query.get("filter") ?? "all") as OrderFilter, sinceHours: Number(r.query.get("hours")) || 24 })],

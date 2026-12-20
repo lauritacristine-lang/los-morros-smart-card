@@ -12,7 +12,7 @@ type Brand = { name: string; primaryColor: string; logoUrl: string | null; cover
 type PM = { kind: string; label: string; details: string | null; url: string | null; imageUrl: string | null };
 type Account = { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null }[] }[]; total: number; payStatus: string | null };
 export type TableView = {
-  table: { number: number; status: string }; brand: Brand; canOrder: boolean; paymentMethods: PM[]; account: Account;
+  table: { number: number; status: string; closed?: boolean }; brand: Brand; canOrder: boolean; paymentMethods: PM[]; account: Account;
   menu: { categories: { id: string; name: string }[]; products: MenuProduct[]; topProductIds: string[] };
   trivia: { id: string; prizePoints: number; questions: { id: string; question: string; options: string[] }[] } | null;
   loyalty: { orgSlug: string } | null;
@@ -145,7 +145,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
           <h1 className="mt-2 text-2xl font-bold">{brand.name}</h1>
           <p className="text-sm opacity-70">{tv ? `Menú digital · Mesa ${tv.table.number}` : "Pedidos a domicilio y para llevar"}</p>
           {brand.welcome && <p className="mt-2 text-sm">{brand.welcome}</p>}
-          {!canOrder && <p className="mt-3 rounded-xl bg-black/5 px-3 py-2 text-sm">En este momento no estamos recibiendo pedidos. Puedes ver la carta.</p>}
+          {tv?.table.closed && brand.isOpen ? <p className="mt-3 rounded-xl bg-black/5 px-3 py-2 text-sm">Tu mesa aún no está abierta. Pide a tu mesero que la abra para ordenar desde aquí. Mientras, puedes ver la carta o llamarlo.</p> : !canOrder && <p className="mt-3 rounded-xl bg-black/5 px-3 py-2 text-sm">En este momento no estamos recibiendo pedidos. Puedes ver la carta.</p>}
           {mode === "delivery" && (data as DeliveryView).delivery.hours && <p className="mt-2 text-xs opacity-70">Horario: {(data as DeliveryView).delivery.hours}{(data as DeliveryView).delivery.zones ? ` · Zonas: ${(data as DeliveryView).delivery.zones}` : ""}</p>}
 
           {tv && (

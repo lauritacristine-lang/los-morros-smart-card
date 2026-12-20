@@ -29,3 +29,4 @@ export * as integrationsSvc from "./modules/integrations";
 export * as bar from "./modules/bar";
 export * as reportsSvc from "./modules/reports";
 export * as printSvc from "./modules/print";
+export { createOutboxRunner } from "./outbox";

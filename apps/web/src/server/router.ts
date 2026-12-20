@@ -21,12 +21,14 @@ export function match<C>(routes: Route<C>[], method: string, path: string[]) {
   return null;
 }
 
-export const ok = (data: unknown, status = 200) => NextResponse.json({ data }, { status });
+/** Ninguna respuesta de la API se guarda en caché: la caché dinámica de SiteGround servía menús y estados viejos. */
+export const NO_STORE = { "Cache-Control": "private, no-store, no-cache, max-age=0, must-revalidate" };
+export const ok = (data: unknown, status = 200) => NextResponse.json({ data }, { status, headers: NO_STORE });
 
 export function fail(e: unknown) {
-  if (e instanceof AppError) return NextResponse.json({ error: { code: e.code, message: e.message, details: e.details } }, { status: e.status });
+  if (e instanceof AppError) return NextResponse.json({ error: { code: e.code, message: e.message, details: e.details } }, { status: e.status, headers: NO_STORE });
   console.error("[api]", e);
-  return NextResponse.json({ error: { code: "INTERNAL", message: "Ocurrió un error. Intenta de nuevo." } }, { status: 500 });
+  return NextResponse.json({ error: { code: "INTERNAL", message: "Ocurrió un error. Intenta de nuevo." } }, { status: 500, headers: NO_STORE });
 }
 
 /** Protección CSRF: las mutaciones deben venir del mismo origen */

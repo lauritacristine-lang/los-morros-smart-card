@@ -10,7 +10,7 @@ Una fila es **Verified** solo con UI + acción + validación + permisos + persis
 | F03 | Inicio/Onboarding | Checklist de primeros pasos (6) | VERIFIED | Frontend complete | Backend complete | Done | e2e | Paso QR se marca al descargar/imprimir | Verified |
 | F04 | Inicio | Actividad reciente, top productos 7 días | VERIFIED | Frontend complete | Backend complete | Done | e2e |  | Verified |
 | F05 | Inicio/Ajustes | Reseñas: ≤3★ quedan privadas; ≥4★ al link de Google | PARTIALLY VERIFIED | Frontend complete | Backend complete | Done | Unit + e2e |  | Verified |
-| F06 | Pedidos | Pedidos en tiempo real con columnas por estado | VERIFIED | Frontend complete | Backend complete | Done | e2e | Tiempo real por polling 4 s; columnas: Recibidos/En cocina/Listos/Servidos | Verified |
+| F06 | Pedidos | Pedidos en tiempo real con columnas por estado | VERIFIED | Frontend complete | Backend complete | Done | e2e | Tiempo real por SSE (respaldo por sondeo 30 s); columnas: Recibidos/En cocina/Listos/Servidos | Verified |
 | F07 | Pedidos/Ajustes | Aceptar pedido (si "enviar directo a cocina" está apagado) | INFERRED | Frontend complete | Backend complete | Done | Unit | Ajuste autoAcceptOrders | Testing |
 | F08 | Pedidos | Tiempo promedio aceptado → listo; pedidos por hora | VERIFIED | Frontend complete | Backend complete | Done | Manual |  | Testing |
 | F09 | Tomar | Mesero toma pedido: mesa → platos → notas → envía a cocina y a la cuenta | PARTIALLY VERIFIED | Frontend complete | Backend complete | Done | Unit + e2e |  | Verified |
@@ -30,9 +30,9 @@ Una fila es **Verified** solo con UI + acción + validación + permisos + persis
 | F23 | Inventario | Insumos, recetas, proveedores, órdenes de compra que suman stock | VERIFIED | Frontend complete | Backend complete | Done | Unit |  | Verified |
 | F24 | Turnos | Turnos con ausencias, ventana de 2 semanas | VERIFIED | Frontend complete | Backend complete | Done | Manual |  | Testing |
 | F25 | Ajustes | Marca y 8 estilos de carta con vista previa | VERIFIED | Frontend complete | Backend complete | Done | Manual | Estilos propios (8), no copias de la referencia | Testing |
-| F26 | Ajustes | Reglas de cocina, auto-liberar mesas, % servicio, mostrador, cuentas de barra | VERIFIED | Frontend complete | Backend complete | Done | Unit (servicio) | Mostrador y cuentas de barra: solo el ajuste; flujo propio pendiente | In progress |
+| F26 | Ajustes | Reglas de cocina, auto-liberar mesas, % servicio, mostrador, cuentas de barra | VERIFIED | Frontend complete | Backend complete | Done | Unit + e2e | Mostrador (cobra y entra a cocina con número) y cuentas de barra (cobro conjunto) en la pantalla Mostrador y barra | Verified |
 | F27 | Ajustes | País, moneda, zona horaria, formato regional | VERIFIED | Frontend complete | Backend complete | Done | Manual |  | Testing |
-| F28 | Ajustes | Estaciones de cocina e impresoras 80/58 mm | VERIFIED | Frontend complete | Backend complete | Done | Manual | Impresión física (ESC/POS) pendiente | In progress |
+| F28 | Ajustes | Estaciones de cocina e impresoras 80/58 mm | VERIFIED | Frontend complete | Backend complete | Done | Unit (cola, puente, ESC/POS por TCP) | Impresión vía puente local `tools/print-bridge`; falta probar con impresora física | Testing |
 | F29 | Ajustes | Equipo con roles Dueño/Admin/Mesero/Cocina e invitación por correo | PARTIALLY VERIFIED | Frontend complete | Backend complete | Done | Manual |  | Testing |
 | F30 | Ajustes | PIN de autorización (descuentos/anulaciones) | PARTIALLY VERIFIED | Frontend complete | Backend complete | Done | Unit |  | Verified |
 | F31 | Pagos | Medios de pago: efectivo, caja, transferencia, billeteras/QR, enlaces; "Ya pagué" + confirmación | PARTIALLY VERIFIED | Frontend complete | Backend complete | Done | Unit + e2e |  | Verified |
@@ -46,7 +46,10 @@ Una fila es **Verified** solo con UI + acción + validación + permisos + persis
 | X02 | Extensión | CRM de clientes (etiquetas, notas, historial) | PROPOSED | Frontend complete (dentro de Fidelización) | Backend complete | Done | Unit | Clientes con etiquetas, notas, cumpleaños y opt-in; segmentación/importación pendientes | In progress |
 | X03 | Extensión | Fidelización: tarjeta, puntos, recompensas | PROPOSED | Frontend complete | Backend complete | Done | Unit + e2e | Smart Card web con QR; pase de Apple/Google Wallet pendiente | Verified |
 | X04 | Extensión | Agente IA (recepcionista WhatsApp aparece como "aún no disponible") | PROPOSED | Not started | | | | Extensión PROPOSED | Not started |
-| X05 | Extensión | WhatsApp Business Cloud API | PROPOSED | In progress (envío + webhook con firma) | | | | Extensión PROPOSED | In progress |
-| X06 | Extensión | GoHighLevel (contactos, etiquetas, oportunidades, citas) | PROPOSED | In progress (upsert de contacto + webhook con firma) | | | | Extensión PROPOSED | In progress |
+| X05 | Extensión | WhatsApp Business Cloud API | PROPOSED | Frontend complete (Ajustes → Integraciones) | Backend complete (credenciales por restaurante, cifradas) | Done | Unit | Falta plantilla de mensajes y campañas | In progress |
+| X06 | Extensión | GoHighLevel (contactos, etiquetas, oportunidades, citas) | PROPOSED | Frontend complete (Ajustes → Integraciones) | Backend complete (upsert de contacto por restaurante) | Done | Unit | Oportunidades y citas pendientes | In progress |
 | X07 | Extensión | Campañas de marketing | PROPOSED | Not started | | | | Extensión PROPOSED | Not started |
-| X08 | Extensión | Analítica por sucursal y exportación | PROPOSED | Not started | | | | Extensión PROPOSED | Not started |
+| X08 | Extensión | Analítica por sucursal y exportación | PROPOSED | Frontend complete (Reportes) | Backend complete | Done | Unit + e2e | Ventas por día, sucursal, método, canal, plato y hora; CSV | Verified |
+| X09 | Extensión | Carta compartida entre sucursales con precio y agotados por sucursal | PROPOSED | Frontend complete | Backend complete | Done | Unit | Estaciones e insumos se enlazan por nombre | Verified |
+| X10 | Extensión | QR de mesa protegido: solo pide con la mesa abierta | PROPOSED | Frontend complete | Backend complete | Done | Unit + e2e | Ajuste por sucursal | Verified |
+| X11 | Extensión | Pagos en línea y facturación CFDI | PROPOSED | Not started | | | | Proveedor por decidir | Blocked |

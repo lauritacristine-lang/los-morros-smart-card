@@ -1,5 +1,6 @@
 import { brandingSettings, diningTables, orders, paymentMethods, products } from "@fro/db";
 import { eq } from "drizzle-orm";
+import { inMenu } from "../menu-scope";
 import { inBranch, type TenantContext } from "../tenant";
 import { getBranchSettings } from "./settings";
 
@@ -7,7 +8,7 @@ export async function onboardingSteps(ctx: TenantContext) {
   const s = await getBranchSettings(ctx);
   const [brand] = await ctx.db.select().from(brandingSettings).where(eq(brandingSettings.organizationId, ctx.organizationId));
   const [p, t, pm, o] = await Promise.all([
-    ctx.db.$count(products, inBranch(ctx, products)),
+    ctx.db.$count(products, await inMenu(ctx, products)),
     ctx.db.$count(diningTables, inBranch(ctx, diningTables)),
     ctx.db.$count(paymentMethods, inBranch(ctx, paymentMethods)),
     ctx.db.$count(orders, inBranch(ctx, orders)),

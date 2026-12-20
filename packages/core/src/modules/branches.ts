@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import {
-  branches, branchSettings, menuCategories, paymentMethods, productModifiers, products, productVariants, stations, type Executor,
+  branches, branchSettings, menuCategories, organizations, paymentMethods, productModifiers, products, productVariants, stations, type Executor,
 } from "@fro/db";
 import { z } from "zod";
 import { AppError, notFound } from "../errors";
@@ -78,7 +78,12 @@ export async function createBranch(ctx: TenantContext, input: unknown) {
       await tx.insert(branchSettings).values(ids);
     }
     let copied = 0;
-    if (data.copyMenu) copied = await copyMenu(tx, ctx.organizationId, from.id, b.id);
+    const [org] = await tx.select({ shared: organizations.sharedMenu }).from(organizations).where(eq(organizations.id, ctx.organizationId));
+    if (org?.shared) {
+      // Carta compartida: la sucursal nueva ya ve la carta del catálogo; solo copia las estaciones (por nombre)
+      const st = await tx.select().from(stations).where(eq(stations.branchId, from.id));
+      if (st.length) await tx.insert(stations).values(st.map((s) => ({ ...ids, name: s.name })));
+    } else if (data.copyMenu) copied = await copyMenu(tx, ctx.organizationId, from.id, b.id);
     if (data.copyPaymentMethods) {
       const pms = await tx.select().from(paymentMethods).where(eq(paymentMethods.branchId, from.id));
       if (pms.length) await tx.insert(paymentMethods).values(pms.map(({ id: _i, branchId: _b, ...r }) => ({ ...r, ...ids })));
@@ -109,3 +114,30 @@ export async function assertOwnBranches(ctx: TenantContext, ids: string[] | null
   if (rows.length !== new Set(ids).size) throw new AppError("VALIDATION_ERROR", "Sucursal inválida");
 }
 
+
+export const sharedMenuIn = z.object({ enabled: z.boolean(), catalogBranchId: z.uuid().nullable().optional() });
+
+/** Estado de la carta compartida para la pantalla de Sucursales. */
+export async function getSharedMenu(ctx: TenantContext) {
+  assertCan(ctx, "settings:read");
+  const [o] = await ctx.db.select({ enabled: organizations.sharedMenu, catalogBranchId: organizations.catalogBranchId }).from(organizations).where(eq(organizations.id, ctx.organizationId));
+  return o ?? { enabled: false, catalogBranchId: null };
+}
+
+/** Enciende/apaga la carta compartida. La sucursal catálogo es donde se edita la carta para todas. */
+export async function setSharedMenu(ctx: TenantContext, input: unknown) {
+  assertCan(ctx, "branches:manage");
+  const { enabled, catalogBranchId } = parse(sharedMenuIn, input);
+  let catalog: string | null = catalogBranchId ?? null;
+  if (enabled) {
+    if (!catalog) {
+      const [first] = await ctx.db.select({ id: branches.id }).from(branches).where(eq(branches.organizationId, ctx.organizationId)).orderBy(asc(branches.createdAt)).limit(1);
+      catalog = first?.id ?? null;
+    }
+    await assertOwnBranches(ctx, catalog ? [catalog] : []);
+    if (!catalog) throw new AppError("VALIDATION_ERROR", "Elige la sucursal catálogo");
+  }
+  await ctx.db.update(organizations).set({ sharedMenu: enabled, catalogBranchId: enabled ? catalog : null }).where(eq(organizations.id, ctx.organizationId));
+  await audit(ctx.db, ctx, enabled ? "enable" : "disable", "shared_menu", undefined, { catalogBranchId: catalog });
+  return getSharedMenu(ctx);
+}

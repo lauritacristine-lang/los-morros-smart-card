@@ -143,6 +143,9 @@ export default function Salon() {
               <>
                 <p className="text-lg font-semibold">Mesa {table.number}</p>
                 <p className="mb-3 text-sm" style={{ color: TABLE_STATUS[table.status].color }}>{TABLE_STATUS[table.status].label} · {table.seats} sillas</p>
+                {table.status === "free" && (
+                  <button className="btn btn-primary mb-3 w-full" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ id: table.id, status: "occupied" })}>Abrir mesa (sentar clientes)</button>
+                )}
                 <label className="label" htmlFor="tstatus">Cambiar estado</label>
                 <select id="tstatus" className="input mb-4" value={table.status} onChange={(e) => setStatus.mutate({ id: table.id, status: e.target.value })}>
                   {Object.entries(TABLE_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}

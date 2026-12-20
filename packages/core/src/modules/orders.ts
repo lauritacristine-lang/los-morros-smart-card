@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, max, ne, sql } from "drizzle-orm";
 import {
+  barTabs,
   diningTables, ingredients, menuCategories, orderItems, orders, orderStatusHistory, productModifiers, products,
   productVariants, recipeItems, type Executor, type OrderStatus,
 } from "@fro/db";
@@ -9,7 +10,9 @@ import { fromCents, pct, toCents } from "../money";
 import { assertCan, requireModule } from "../permissions";
 import { orderIn, parse, transitionIn } from "../schemas";
 import { canTransition, cancelNeedsPin, isDelivery } from "../state/order";
+import { effective, inMenu, localIngredientMap, localStationMap, overridesFor } from "../menu-scope";
 import { inBranch, scope, type TenantContext } from "../tenant";
+import { queueKitchenTickets } from "./print";
 import { refreshTableStatus } from "./floor";
 import { categoryOpen, localHHMM } from "./menu";
 import { checkPin, getBranchSettings } from "./settings";
@@ -34,6 +37,14 @@ export async function createOrder(ctx: TenantContext, input: unknown, opts: { pu
     if (dup) return dup;
   }
 
+  if (data.tabId) {
+    if (opts.public) throw new AppError("FORBIDDEN", "Canal no permitido");
+    if (!settings.tabsEnabled) throw new AppError("CONFLICT", "Las cuentas de barra están apagadas en Ajustes");
+    const [tab] = await ctx.db.select().from(barTabs).where(and(inBranch(ctx, barTabs), eq(barTabs.id, data.tabId)));
+    if (!tab) throw new AppError("VALIDATION_ERROR", "Cuenta inválida");
+    if (tab.status !== "open") throw new AppError("CONFLICT", "Esa cuenta ya se cerró");
+  }
+
   let tableNumber: number | null = null;
   if (data.tableId) {
     const [t] = await ctx.db.select().from(diningTables).where(and(inBranch(ctx, diningTables), eq(diningTables.id, data.tableId)));
@@ -43,9 +54,12 @@ export async function createOrder(ctx: TenantContext, input: unknown, opts: { pu
 
   // Precios siempre desde la base de datos
   const ids = [...new Set(data.items.map((i) => i.productId))];
-  const prods = await ctx.db.select().from(products).where(and(inBranch(ctx, products), inArray(products.id, ids)));
-  if (prods.length !== ids.length) throw new AppError("VALIDATION_ERROR", "Hay platos que no existen");
-  const cats = await ctx.db.select().from(menuCategories).where(inBranch(ctx, menuCategories));
+  const rawProds = await ctx.db.select().from(products).where(and(await inMenu(ctx, products), inArray(products.id, ids)));
+  if (rawProds.length !== ids.length) throw new AppError("VALIDATION_ERROR", "Hay platos que no existen");
+  const ov = await overridesFor(ctx, ids);
+  const prods = rawProds.map((p) => effective(p, ov)); // precio y agotado de ESTA sucursal
+  const stationOf = await localStationMap(ctx.db, ctx, prods.map((p) => p.stationId).filter((x): x is string => !!x));
+  const cats = await ctx.db.select().from(menuCategories).where(await inMenu(ctx, menuCategories));
   const vars = await ctx.db.select().from(productVariants).where(inArray(productVariants.productId, ids));
   const mods = await ctx.db.select().from(productModifiers).where(inArray(productModifiers.productId, ids));
   const now = localHHMM(settings.timezone);
@@ -101,6 +115,7 @@ export async function createOrder(ctx: TenantContext, input: unknown, opts: { pu
         createdBy: ctx.userId,
         acceptedAt: direct ? new Date() : null,
         idempotencyKey: data.idempotencyKey ?? null,
+        tabId: data.tabId ?? null,
       })
       .returning();
     await tx.insert(orderItems).values(
@@ -108,7 +123,7 @@ export async function createOrder(ctx: TenantContext, input: unknown, opts: { pu
         organizationId: ctx.organizationId,
         orderId: o.id,
         productId: l.p.id,
-        stationId: l.p.stationId,
+        stationId: l.p.stationId ? stationOf.get(l.p.stationId) ?? null : null,
         name: l.p.name,
         variantName: l.variant?.name ?? null,
         modifiers: l.chosen.map((m) => m.name),
@@ -121,6 +136,7 @@ export async function createOrder(ctx: TenantContext, input: unknown, opts: { pu
     await tx.insert(orderStatusHistory).values({ organizationId: ctx.organizationId, orderId: o.id, fromStatus: null, toStatus: status, userId: ctx.userId });
     await adjustInventory(tx, ctx, lines.map((l) => ({ productId: l.p.id, qty: l.qty })), -1);
     if (o.tableId) await refreshTableStatus(tx, ctx, o.tableId);
+    if (status === "in_kitchen") await queueKitchenTickets(tx, ctx, o.id);
     await emit(tx, ctx, "order.created", { orderId: o.id, number: o.number, channel: o.channel, total: o.total });
     if (opts.public) await notify(tx, ctx, "order", tableNumber ? `Pedido nuevo · Mesa ${tableNumber}` : `Pedido nuevo #${o.number}`, "pedidos");
     return o;
@@ -133,8 +149,12 @@ async function adjustInventory(tx: Executor, ctx: TenantContext, lines: { produc
   const ids = [...new Set(lines.map((l) => l.productId))];
   if (!ids.length) return;
   const recipe = await tx.select().from(recipeItems).where(and(eq(recipeItems.organizationId, ctx.organizationId), inArray(recipeItems.productId, ids)));
+  const local = await localIngredientMap(tx, ctx, [...new Set(recipe.map((r) => r.ingredientId))]); // carta compartida: insumo del local por nombre
   const delta = new Map<string, number>();
-  for (const l of lines) for (const r of recipe.filter((x) => x.productId === l.productId)) delta.set(r.ingredientId, (delta.get(r.ingredientId) ?? 0) + r.qty * l.qty);
+  for (const l of lines) for (const r of recipe.filter((x) => x.productId === l.productId)) {
+    const ing = local.get(r.ingredientId);
+    if (ing) delta.set(ing, (delta.get(ing) ?? 0) + r.qty * l.qty);
+  }
   for (const [ingredientId, qty] of delta)
     await tx.update(ingredients).set({ stock: sql`greatest(${ingredients.stock} + ${sign * qty}, 0)` }).where(and(inBranch(ctx, ingredients), eq(ingredients.id, ingredientId)));
 }
@@ -165,6 +185,7 @@ export async function transitionOrder(ctx: TenantContext, id: string, input: unk
       await adjustInventory(tx, ctx, items.filter((i) => i.productId).map((i) => ({ productId: i.productId!, qty: i.qty })), 1);
       await audit(tx, ctx, "cancel", "order", id);
     }
+    if (to === "in_kitchen") await queueKitchenTickets(tx, ctx, id);
     if (o.tableId) await refreshTableStatus(tx, ctx, o.tableId);
     await emit(tx, ctx, "order.status_changed", { orderId: id, from: o.status, to });
     return row;

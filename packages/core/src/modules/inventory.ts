@@ -5,6 +5,7 @@ import { AppError, notFound } from "../errors";
 import { audit, emit } from "../events";
 import { guard } from "../permissions";
 import { ingredientIn, parse, purchaseOrderIn, recipeIn, supplierIn } from "../schemas";
+import { inMenu } from "../menu-scope";
 import { inBranch, scope, type TenantContext } from "../tenant";
 
 const M = "inventory" as const;
@@ -24,7 +25,8 @@ export async function getRecipe(ctx: TenantContext, productId: string) {
 export async function setRecipe(ctx: TenantContext, productId: string, input: unknown) {
   guard(ctx, M, "inventory:manage");
   const { items } = parse(recipeIn, input);
-  await assertRefs(ctx, { productId: products }, { productId });
+  const [prod] = await ctx.db.select({ id: products.id }).from(products).where(and(await inMenu(ctx, products), eq(products.id, productId)));
+  if (!prod) throw new AppError("VALIDATION_ERROR", "Referencia inválida: productId");
   const ingIds = [...new Set(items.map((i) => i.ingredientId))];
   if (ingIds.length) {
     const found = await ctx.db.select({ id: ingredients.id }).from(ingredients).where(and(inBranch(ctx, ingredients), inArray(ingredients.id, ingIds)));

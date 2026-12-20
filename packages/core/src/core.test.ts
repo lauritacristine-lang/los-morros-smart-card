@@ -158,6 +158,12 @@ describe("cliente por QR", () => {
     expect(view.table.number).toBe(6);
     expect(view.menu.products.length).toBeGreaterThan(0);
     expect(JSON.stringify(view)).not.toContain("pinHash");
+    // Mesa libre: desde el QR se ve la carta pero no se puede pedir hasta que el equipo abre la mesa
+    expect(view.canOrder).toBe(false);
+    expect(view.table.closed).toBe(true);
+    await expectCode(publicSvc.publicCreateOrder(db, qr.token, { items: [{ productId: A.products[0].id, qty: 1 }] }), "TABLE_CLOSED");
+    await floor.setTableStatus(ctxA, A.tables[5].id, { status: "occupied" });
+    expect((await publicSvc.publicTable(db, qr.token)).canOrder).toBe(true);
     const o = await publicSvc.publicCreateOrder(db, qr.token, { items: [{ productId: A.products[0].id, qty: 1 }], tableId: B.tables[0].id });
     expect(o.tableId).toBe(A.tables[5].id); // ignora la mesa que mande el cliente
     expect(o.channel).toBe("qr");

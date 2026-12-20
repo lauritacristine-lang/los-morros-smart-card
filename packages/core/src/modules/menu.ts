@@ -1,15 +1,28 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { menuCategories, productModifiers, products, productVariants, stations } from "@fro/db";
+import { menuCategories, productBranchOverrides, productModifiers, products, productVariants, stations } from "@fro/db";
 import { assertRefs, scopedCrud } from "../crud";
 import { AppError, notFound } from "../errors";
 import { audit } from "../events";
 import { guard } from "../permissions";
-import { categoryIn, parse, productIn } from "../schemas";
+import { assertMenuEditable, effective, inMenu, menuSource, overridesFor } from "../menu-scope";
+import { branchPriceIn, categoryIn, parse, productIn } from "../schemas";
 import { inBranch, scope, type TenantContext } from "../tenant";
 
-export const categoriesCrud = scopedCrud({ table: menuCategories, entity: "Categoría", schema: categoryIn, module: "digital_menu", read: "menu:read", write: "menu:manage", orderBy: "sort" });
+const baseCategoriesCrud = scopedCrud({ table: menuCategories, entity: "Categoría", schema: categoryIn, module: "digital_menu", read: "menu:read", write: "menu:manage", orderBy: "sort" });
+/** Con carta compartida, las categorías solo se editan en la sucursal catálogo (ahí ctx.branchId = catálogo). */
+export const categoriesCrud = {
+  ...baseCategoriesCrud,
+  async list(ctx: TenantContext) {
+    guard(ctx, "digital_menu", "menu:read");
+    return ctx.db.select().from(menuCategories).where(await inMenu(ctx, menuCategories)).orderBy(asc(menuCategories.sort));
+  },
+  async create(ctx: TenantContext, input: unknown) { await assertMenuEditable(ctx); return baseCategoriesCrud.create(ctx, input); },
+  async update(ctx: TenantContext, id: string, input: unknown) { await assertMenuEditable(ctx); return baseCategoriesCrud.update(ctx, id, input); },
+  async remove(ctx: TenantContext, id: string) { await assertMenuEditable(ctx); return baseCategoriesCrud.remove(ctx, id); },
+};
 
 export async function createCategory(ctx: TenantContext, input: unknown) {
+  await assertMenuEditable(ctx);
   const existing = await categoriesCrud.list(ctx);
   const row = await categoriesCrud.create(ctx, input);
   await ctx.db.update(menuCategories).set({ sort: existing.length }).where(eq(menuCategories.id, (row as { id: string }).id));
@@ -19,6 +32,7 @@ export async function createCategory(ctx: TenantContext, input: unknown) {
 /** Mueve una categoría arriba o abajo */
 export async function moveCategory(ctx: TenantContext, id: string, dir: "up" | "down") {
   guard(ctx, "digital_menu", "menu:manage");
+  await assertMenuEditable(ctx);
   const list = await ctx.db.select().from(menuCategories).where(inBranch(ctx, menuCategories)).orderBy(asc(menuCategories.sort), asc(menuCategories.name));
   const i = list.findIndex((c) => c.id === id);
   if (i < 0) throw notFound("Categoría");
@@ -33,10 +47,13 @@ export async function moveCategory(ctx: TenantContext, id: string, dir: "up" | "
 
 export async function listMenu(ctx: TenantContext) {
   guard(ctx, null, "menu:read");
-  const [cats, prods] = await Promise.all([
-    ctx.db.select().from(menuCategories).where(inBranch(ctx, menuCategories)).orderBy(asc(menuCategories.sort), asc(menuCategories.name)),
-    ctx.db.select().from(products).where(inBranch(ctx, products)).orderBy(asc(products.sort), asc(products.name)),
+  const src = await menuSource(ctx);
+  const [cats, rawProds] = await Promise.all([
+    ctx.db.select().from(menuCategories).where(await inMenu(ctx, menuCategories)).orderBy(asc(menuCategories.sort), asc(menuCategories.name)),
+    ctx.db.select().from(products).where(await inMenu(ctx, products)).orderBy(asc(products.sort), asc(products.name)),
   ]);
+  const ov = await overridesFor(ctx, rawProds.map((p) => p.id));
+  const prods = rawProds.map((p) => effective(p, ov));
   const ids = prods.map((p) => p.id);
   const [vars, mods] = ids.length
     ? await Promise.all([
@@ -45,7 +62,7 @@ export async function listMenu(ctx: TenantContext) {
       ])
     : [[], []];
   const full = prods.map((p) => ({ ...p, variants: vars.filter((v) => v.productId === p.id), modifiers: mods.filter((m) => m.productId === p.id) }));
-  return { categories: cats, products: full };
+  return { categories: cats, products: full, shared: { enabled: src.shared, isCatalog: src.isCatalog, catalogName: src.catalogName } };
 }
 
 export async function getProduct(ctx: TenantContext, id: string) {
@@ -57,6 +74,7 @@ export async function getProduct(ctx: TenantContext, id: string) {
 
 export async function saveProduct(ctx: TenantContext, id: string | null, input: unknown) {
   guard(ctx, "digital_menu", "menu:manage");
+  await assertMenuEditable(ctx);
   const { variants, modifiers, ...data } = parse(productIn, input);
   if (data.compareAtPrice != null && data.compareAtPrice <= data.price) data.compareAtPrice = null;
   await assertRefs(ctx, { categoryId: menuCategories, stationId: stations }, data);
@@ -79,14 +97,46 @@ export async function saveProduct(ctx: TenantContext, id: string | null, input: 
 
 export async function setAvailability(ctx: TenantContext, id: string, isAvailable: boolean) {
   guard(ctx, "digital_menu", "menu:manage");
+  const src = await menuSource(ctx);
+  if (src.shared) {
+    // Carta compartida: "agotado" es de cada sucursal
+    await assertInMenu(ctx, id);
+    await upsertOverride(ctx, id, { isAvailable: !!isAvailable });
+    await audit(ctx.db, ctx, isAvailable ? "available" : "sold_out", "product", id);
+    return { id, isAvailable: !!isAvailable };
+  }
   const [row] = await ctx.db.update(products).set({ isAvailable: !!isAvailable }).where(and(inBranch(ctx, products), eq(products.id, id))).returning();
   if (!row) throw notFound("Plato");
   await audit(ctx.db, ctx, isAvailable ? "available" : "sold_out", "product", id);
   return row;
 }
 
+/** Precio propio de esta sucursal para un plato de la carta compartida (null = usa el precio base). */
+export async function setBranchPrice(ctx: TenantContext, id: string, input: unknown) {
+  guard(ctx, "digital_menu", "menu:manage");
+  const src = await menuSource(ctx);
+  if (!src.shared) throw new AppError("CONFLICT", "Activa la carta compartida en Sucursales para usar precios por sucursal");
+  const { price } = parse(branchPriceIn, input);
+  await assertInMenu(ctx, id);
+  await upsertOverride(ctx, id, { price });
+  await audit(ctx.db, ctx, "branch_price", "product", id, { price });
+  return { id, price };
+}
+
+async function assertInMenu(ctx: TenantContext, id: string) {
+  const [p] = await ctx.db.select({ id: products.id }).from(products).where(and(await inMenu(ctx, products), eq(products.id, id)));
+  if (!p) throw notFound("Plato");
+}
+
+async function upsertOverride(ctx: TenantContext, productId: string, patch: { price?: number | null; isAvailable?: boolean }) {
+  await ctx.db.insert(productBranchOverrides)
+    .values({ organizationId: ctx.organizationId, branchId: ctx.branchId, productId, price: patch.price ?? null, isAvailable: patch.isAvailable ?? true })
+    .onConflictDoUpdate({ target: [productBranchOverrides.branchId, productBranchOverrides.productId], set: { ...patch, updatedAt: new Date() } });
+}
+
 export async function deleteProduct(ctx: TenantContext, id: string) {
   guard(ctx, "digital_menu", "menu:manage");
+  await assertMenuEditable(ctx);
   const rows = await ctx.db.delete(products).where(and(inBranch(ctx, products), eq(products.id, id))).returning({ id: products.id });
   if (!rows.length) throw notFound("Plato");
   await audit(ctx.db, ctx, "delete", "product", id);

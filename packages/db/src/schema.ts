@@ -60,6 +60,9 @@ export const organizations = pgTable("organizations", {
   /** active | suspended (solo la plataforma la cambia) */
   status: text("status").$type<"active" | "suspended">().notNull().default("active"),
   contactEmail: text("contact_email"),
+  /** Una sola carta para todas las sucursales: se edita en la sucursal catálogo y cada sucursal pone su precio y disponibilidad. */
+  sharedMenu: boolean("shared_menu").notNull().default(false),
+  catalogBranchId: uuid("catalog_branch_id"),
   createdAt: created(),
   updatedAt: updated(),
 });
@@ -163,6 +166,11 @@ export const branchSettings = pgTable("branch_settings", {
   servicePct: numeric("service_pct", { precision: 5, scale: 2, mode: "number" }).notNull().default(10),
   counterEnabled: boolean("counter_enabled").notNull().default(false),
   tabsEnabled: boolean("tabs_enabled").notNull().default(false),
+  /** Si está activo, desde el QR solo se pide cuando el equipo abrió la mesa (evita pedidos con una foto del QR). */
+  qrRequiresOpenTable: boolean("qr_requires_open_table").notNull().default(true),
+  /** Hash (sha256) del token del puente de impresión de esta sucursal; el token solo se muestra al crearlo */
+  printBridgeTokenHash: text("print_bridge_token_hash"),
+  printBridgeSeenAt: timestamp("print_bridge_seen_at", { withTimezone: true }),
   googleReviewUrl: text("google_review_url"),
   pinHash: text("pin_hash"),
   deliveryEnabled: boolean("delivery_enabled").notNull().default(false),
@@ -259,7 +267,33 @@ export const printers = pgTable("printers", {
   name: text("name").notNull(),
   paper: text("paper").notNull().default("80mm"),
   stationId: uuid("station_id").references(() => stations.id, { onDelete: "set null" }),
+  /** IP:puerto de la impresora térmica en la red del local (ej. 192.168.1.50:9100) */
+  address: text("address"),
+  /** kitchen = comandas, receipt = tickets de cobro, both = las dos */
+  role: text("role").$type<"kitchen" | "receipt" | "both">().notNull().default("kitchen"),
+  active: boolean("active").notNull().default(true),
 });
+
+/** Cola de impresión: el puente del local (tools/print-bridge) la recoge y la manda a la impresora. */
+export const printJobs = pgTable(
+  "print_jobs",
+  {
+    id: id(),
+    organizationId: org(),
+    branchId: branch(),
+    printerId: uuid("printer_id").references(() => printers.id, { onDelete: "set null" }),
+    orderId: uuid("order_id"),
+    kind: text("kind").$type<"kitchen" | "receipt" | "test">().notNull(),
+    /** Documento ya armado: renglones con formato; el puente solo lo traduce a ESC/POS */
+    doc: jsonb("doc").$type<{ paper: string; lines: { text: string; bold?: boolean; big?: boolean; align?: "left" | "center" | "right" }[] }>().notNull(),
+    status: text("status").$type<"pending" | "printing" | "done" | "failed">().notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error"),
+    createdAt: created(),
+    printedAt: ts("printed_at"),
+  },
+  (t) => [index("print_jobs_branch_status").on(t.branchId, t.status)],
+);
 
 /* ───────────── Menú ───────────── */
 export const menuCategories = pgTable("menu_categories", {
@@ -298,6 +332,21 @@ export const products = pgTable(
     createdAt: created(),
   },
   (t) => [index("products_branch_cat").on(t.branchId, t.categoryId)],
+);
+
+/** Precio y disponibilidad de un plato de la carta compartida en UNA sucursal. Sin fila = precio base y disponible. */
+export const productBranchOverrides = pgTable(
+  "product_branch_overrides",
+  {
+    id: id(),
+    organizationId: org(),
+    branchId: branch(),
+    productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    price: money("price"),
+    isAvailable: boolean("is_available").notNull().default(true),
+    updatedAt: updated(),
+  },
+  (t) => [uniqueIndex("product_override_branch_product").on(t.branchId, t.productId)],
 );
 
 export const productVariants = pgTable("product_variants", {
@@ -354,6 +403,8 @@ export const orders = pgTable(
     idempotencyKey: text("idempotency_key"),
     /** Cliente de fidelización vinculado (suma puntos al pagarse) */
     customerId: uuid("customer_id"),
+    /** Cuenta de barra a la que pertenece (se cobra todo junto) */
+    tabId: uuid("tab_id"),
   },
   (t) => [
     uniqueIndex("orders_branch_number").on(t.branchId, t.number),
@@ -361,6 +412,22 @@ export const orders = pgTable(
     index("orders_branch_status").on(t.branchId, t.status),
     index("orders_branch_created").on(t.branchId, t.createdAt),
   ],
+);
+
+/** Cuenta de barra: se abre con el nombre del cliente, se van sumando pedidos y se cobra todo junto. */
+export const barTabs = pgTable(
+  "bar_tabs",
+  {
+    id: id(),
+    organizationId: org(),
+    branchId: branch(),
+    name: text("name").notNull(),
+    status: text("status").$type<"open" | "closed">().notNull().default("open"),
+    openedBy: uuid("opened_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+    closedAt: ts("closed_at"),
+  },
+  (t) => [index("bar_tabs_branch_status").on(t.branchId, t.status)],
 );
 
 export const orderItems = pgTable("order_items", {
@@ -605,7 +672,7 @@ export const outboxEvents = pgTable(
     branchId: uuid("branch_id"),
     type: text("type").notNull(),
     payload: jsonb("payload").notNull(),
-    status: text("status").$type<"pending" | "done" | "failed">().notNull().default("pending"),
+    status: text("status").$type<"pending" | "processing" | "done" | "failed">().notNull().default("pending"),
     attempts: integer("attempts").notNull().default(0),
     lastError: text("last_error"),
     availableAt: created("available_at"),

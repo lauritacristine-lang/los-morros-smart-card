@@ -6,6 +6,7 @@ import { fromCents, toCents } from "../money";
 import { assertCan, requireModule } from "../permissions";
 import { closeCashIn, openCashIn, parse, paymentIn } from "../schemas";
 import { inBranch, scope, type TenantContext } from "../tenant";
+import { queueReceipt } from "./print";
 import { refreshTableStatus } from "./floor";
 import { checkPin } from "./settings";
 import { creditPaidOrder } from "./loyalty";
@@ -96,6 +97,7 @@ export async function recordPayment(ctx: TenantContext, orderId: string, input: 
     const [p] = await tx.insert(payments).values({ ...scope(ctx), orderId, cashSessionId: session.id, method, amount, createdBy: ctx.userId }).returning();
     if (discount > 0) await audit(tx, ctx, "discount", "order", orderId, { discount });
     if (o.tableId) await refreshTableStatus(tx, ctx, o.tableId);
+    await queueReceipt(tx, ctx, orderId, method);
     const earned = await creditPaidOrder(tx, ctx, orderId);
     await emit(tx, ctx, "payment.recorded", { orderId, method, amount });
     if (earned) return { order: row, payment: p, pointsEarned: earned.points };

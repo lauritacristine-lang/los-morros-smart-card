@@ -5,7 +5,7 @@
 | D1 | 2026-12-16 | Drizzle ORM en vez de Prisma | Binarios de Prisma bloqueados en el entorno de construcción; Drizzle es TS puro, migra con SQL y permite pruebas reales sobre PGlite. Se mantiene PostgreSQL. |
 | D2 | 2026-12-16 | PGlite para dev y pruebas | Postgres real sin servidor; mismo SQL que producción. |
 | D3 | 2026-12-16 | Outbox + worker por polling antes que Redis/BullMQ | Menos infraestructura; el contrato de eventos permite migrar a BullMQ sin tocar el dominio. |
-| D4 | 2026-12-16 | Tiempo real por polling (3-5 s) | Igual efecto observable que la referencia; SSE/WebSocket se evalúa después. |
+| D4 | 2026-12-16 | Tiempo real por polling (3-5 s) (reemplazado por D20) | Igual efecto observable que la referencia; SSE/WebSocket se evalúa después. |
 | D5 | 2026-12-16 | Rutas `/[org]/[branch]/…` | Tenant explícito y validado en servidor. |
 | D6 | 2026-12-16 | Monorepo con npm workspaces (apps/web, apps/worker, packages/db, core, integrations) | Separación de responsabilidades sin sobrecargar con 8 paquetes; `modules/` vive en `packages/core`. |
 | D7 | 2026-12-16 | Tema por defecto neutral (teal) | El brief prohíbe usar la marca de la referencia. |
@@ -18,3 +18,9 @@
 | D14 | 2026-12-16 | Administradores de plataforma por `PLATFORM_ADMIN_EMAILS` | Sin rol editable desde la UI: evita escalar privilegios desde un restaurante. |
 | D15 | 2026-12-16 | Sucursal nueva copia carta, pagos y ajustes; no copia mesas, inventario, caja ni turnos | Lo operativo es propio de cada local. |
 | D16 | 2026-12-16 | Enlaces de acceso por SMTP (nodemailer) además de Resend | Laura no usa Resend; el correo del dominio en SiteGround (o Workspace/GHL) basta. |
+| D17 | 2026-12-20 | QR de mesa solo pide con la mesa abierta (ajuste por sucursal, encendido por defecto) | El QR impreso es fijo; sin esto cualquiera con una foto del QR puede mandar pedidos a cocina. El mesero abre la mesa al sentar a los clientes. |
+| D18 | 2026-12-20 | GHL y WhatsApp por restaurante, cifrados en la base (Ajustes → Integraciones), llamando la API REST directa sin SDK | Cada restaurante tiene su propia location de GHL y su número de WhatsApp; las variables de entorno globales no sirven para varios clientes. Sin dependencia nueva. |
+| D19 | 2026-12-20 | Carta compartida opcional: se edita en una sucursal catálogo y cada sucursal pone precio y agotados (`product_branch_overrides`); estaciones e insumos se enlazan por nombre | Evita mantener N copias de la carta. Apagada, se conserva el modelo de D15 (copia por sucursal). |
+| D20 | 2026-12-20 | Tiempo real con Server-Sent Events y un bus en memoria del proceso; el sondeo queda de respaldo cada 30 s | Sin dependencia nueva ni servidor de WebSocket. Con más de una instancia web se cambia `packages/core/src/live.ts` por LISTEN/NOTIFY de Postgres. |
+| D21 | 2026-12-20 | Impresión por cola en la base + puente del local (`tools/print-bridge`, Node sin dependencias, ESC/POS por TCP 9100) | El servidor está en la nube y las impresoras en la red del restaurante; el puente sale hacia fuera, no hay que abrir puertos. Fuera de los workspaces para no tocar el lockfile. |
+| D22 | 2026-12-20 | Worker reclama eventos con `FOR UPDATE SKIP LOCKED` y estado `processing` | Permite más de un worker sin enviar dos veces el mismo evento; los atorados >5 min vuelven a la cola. |

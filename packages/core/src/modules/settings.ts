@@ -17,8 +17,8 @@ export async function getBranchSettings(ctx: TenantContext) {
 
 /** Ajustes sin datos sensibles, para cualquier rol */
 export async function publicBranchSettings(ctx: TenantContext) {
-  const { pinHash, ...rest } = await getBranchSettings(ctx);
-  return { ...rest, hasPin: !!pinHash };
+  const { pinHash, printBridgeTokenHash, ...rest } = await getBranchSettings(ctx);
+  return { ...rest, hasPin: !!pinHash, hasPrintBridge: !!printBridgeTokenHash };
 }
 
 export async function updateBranchSettings(ctx: TenantContext, input: unknown) {
@@ -27,8 +27,8 @@ export async function updateBranchSettings(ctx: TenantContext, input: unknown) {
   await getBranchSettings(ctx);
   const [row] = await ctx.db.update(branchSettings).set(data).where(inBranch(ctx, branchSettings)).returning();
   await audit(ctx.db, ctx, "update", "branch_settings", row.id, data);
-  const { pinHash, ...rest } = row;
-  return { ...rest, hasPin: !!pinHash };
+  const { pinHash, printBridgeTokenHash, ...rest } = row;
+  return { ...rest, hasPin: !!pinHash, hasPrintBridge: !!printBridgeTokenHash };
 }
 
 export async function setPin(ctx: TenantContext, input: unknown) {

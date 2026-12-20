@@ -9,7 +9,7 @@ import { BrandForm } from "@/components/BrandForm";
 
 type S = {
   country: string; currency: string; timezone: string; locale: string; isOpen: boolean; autoAcceptOrders: boolean; kdsSoundRepeats: number; kdsUrgentMinutes: number;
-  autoCloseMinutes: number | null; serviceEnabled: boolean; servicePct: number; counterEnabled: boolean; tabsEnabled: boolean; googleReviewUrl: string | null;
+  autoCloseMinutes: number | null; serviceEnabled: boolean; servicePct: number; counterEnabled: boolean; tabsEnabled: boolean; qrRequiresOpenTable: boolean; googleReviewUrl: string | null;
   deliveryEnabled: boolean; deliveryFee: number; deliveryHours: string | null; deliveryZones: string | null; supportWhatsapp: string | null; hasPin: boolean;
 };
 const COUNTRIES: [string, string, string, string, string][] = [
@@ -32,7 +32,7 @@ function Operation({ s }: { s: S }) {
   useEffect(() => setF(s), [s]);
   const save = useAction(() => ["PATCH", "settings", {
     isOpen: f.isOpen, autoAcceptOrders: f.autoAcceptOrders, kdsSoundRepeats: Number(f.kdsSoundRepeats), kdsUrgentMinutes: Number(f.kdsUrgentMinutes), autoCloseMinutes: f.autoCloseMinutes ? Number(f.autoCloseMinutes) : null,
-    serviceEnabled: f.serviceEnabled, servicePct: Number(f.servicePct), counterEnabled: f.counterEnabled, tabsEnabled: f.tabsEnabled, googleReviewUrl: f.googleReviewUrl ?? "",
+    serviceEnabled: f.serviceEnabled, servicePct: Number(f.servicePct), counterEnabled: f.counterEnabled, tabsEnabled: f.tabsEnabled, qrRequiresOpenTable: f.qrRequiresOpenTable, googleReviewUrl: f.googleReviewUrl ?? "",
     deliveryEnabled: f.deliveryEnabled, deliveryFee: Number(f.deliveryFee), deliveryHours: f.deliveryHours, deliveryZones: f.deliveryZones, supportWhatsapp: f.supportWhatsapp,
     country: f.country, currency: f.currency, timezone: f.timezone, locale: f.locale,
   }], { success: "Ajustes guardados" });
@@ -62,6 +62,7 @@ function Operation({ s }: { s: S }) {
           </Row>
           <Row label="Venta en mostrador" hint="Cobras primero y el pedido entra a cocina con un número."><Switch checked={f.counterEnabled} onChange={(v) => set("counterEnabled", v)} label="Mostrador" /></Row>
           <Row label="Cuentas de barra" hint="Abres una cuenta con el nombre del cliente y vas sumando lo que pide."><Switch checked={f.tabsEnabled} onChange={(v) => set("tabsEnabled", v)} label="Cuentas de barra" /></Row>
+          <Row label="Pedir por QR solo con la mesa abierta" hint="El mesero abre la mesa en Salón al sentar a los clientes. Así nadie pide desde fuera con una foto del QR."><Switch checked={f.qrRequiresOpenTable} onChange={(v) => set("qrRequiresOpenTable", v)} label="Mesa abierta" /></Row>
         </div>
       </Section>
       <Section id="domicilios" title="Domicilios" desc="Tu enlace propio para pedidos a domicilio y para llevar.">
@@ -101,6 +102,75 @@ function NamedList({ resource, title, extra }: { resource: "stations" | "printer
         {extra && <select className="input w-auto" value={f.stationId} onChange={(e) => setF({ ...f, stationId: e.target.value })} aria-label="Estación"><option value="">Todas las estaciones</option>{stations?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
         <button className="btn btn-primary"><Plus size={14} /> Agregar</button>
       </form>
+    </Section>
+  );
+}
+
+type Printer = { id: string; name: string; paper: string; stationId: string | null; address: string | null; role: "kitchen" | "receipt" | "both"; active: boolean };
+type PrintStatus = { bridgeConfigured: boolean; bridgeSeenAt: string | null; online: boolean; pending: number; recent: { id: string; kind: string; status: string; error: string | null; createdAt: string; printerId: string | null }[] };
+const PRINTER_ROLE = { kitchen: "Comandas", receipt: "Tickets de cobro", both: "Comandas y tickets" } as const;
+const JOB_STATUS: Record<string, string> = { pending: "En cola", printing: "Imprimiendo", done: "Impreso", failed: "Falló" };
+
+function Printers() {
+  const { data } = useApi<Printer[]>("printers");
+  const { data: stations } = useApi<{ id: string; name: string }[]>("stations");
+  const { data: st } = useApi<PrintStatus>("print/status", { live: 15000 });
+  const [f, setF] = useState({ name: "", paper: "80mm", stationId: "", address: "", role: "kitchen" });
+  const [token, setToken] = useState<string | null>(null);
+  const add = useAction(() => ["POST", "printers", { ...f, stationId: f.stationId || null, address: f.address || null }], { success: "Impresora agregada", onSuccess: () => setF({ ...f, name: "", address: "" }) });
+  const del = useAction<string>((id) => ["DELETE", `printers/${id}`], { success: "Impresora eliminada" });
+  const toggle = useAction<{ p: Printer; active: boolean }>(({ p, active }) => ["PATCH", `printers/${p.id}`, { name: p.name, paper: p.paper, stationId: p.stationId, address: p.address, role: p.role, active }]);
+  const test = useAction<string>((id) => ["POST", `printers/${id}/test`], { success: "Prueba enviada a la cola" });
+  const rotate = useAction<void, { token: string }>(() => ["POST", "print/bridge-token"], { onSuccess: (r) => setToken(r.token) });
+  const pname = (id: string | null) => data?.find((p) => p.id === id)?.name ?? "—";
+  return (
+    <Section title="Impresoras de comandas y tickets">
+      <p className="hint mb-3">Las comandas salen al entrar el pedido a cocina (una por estación) y el ticket al cobrar. Se imprimen con el puente del local: un programa que corre en una computadora de la misma red que las impresoras (tools/print-bridge).</p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-soft/60 p-3 text-sm">
+        <span>
+          Puente:{" "}
+          {!st?.bridgeConfigured ? <b>sin configurar</b> : st.online ? <b className="text-[var(--green-600,#15803d)]">conectado</b> : <b className="text-danger">desconectado</b>}
+          {st?.bridgeSeenAt && <span className="text-muted"> · visto {new Date(st.bridgeSeenAt).toLocaleTimeString("es-MX")}</span>}
+          {!!st?.pending && <span className="text-muted"> · {st.pending} en cola</span>}
+        </span>
+        <button className="btn btn-secondary btn-sm" disabled={rotate.isPending} onClick={() => (!st?.bridgeConfigured || confirm("El token anterior dejará de funcionar. ¿Crear uno nuevo?")) && rotate.mutate(undefined)}>{st?.bridgeConfigured ? "Cambiar token del puente" : "Crear token del puente"}</button>
+      </div>
+      {token && (
+        <div className="mb-4 rounded-xl border border-line p-3 text-sm">
+          <p className="font-medium">Copia este token ahora: no se vuelve a mostrar.</p>
+          <code className="mt-1 block break-all rounded bg-soft p-2 text-xs">{token}</code>
+          <button className="btn btn-ghost btn-sm mt-2" onClick={() => navigator.clipboard?.writeText(token)}>Copiar</button>
+        </div>
+      )}
+      <ul className="mb-3 divide-y divide-line text-sm">
+        {data?.map((x) => (
+          <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <span className={x.active ? "" : "text-muted"}>
+              <b>{x.name}</b> · {PRINTER_ROLE[x.role]} · {x.paper}{x.stationId ? ` · ${stations?.find((s) => s.id === x.stationId)?.name ?? ""}` : ""}
+              <span className="block text-xs text-muted">{x.address ?? "Sin IP: el puente no podrá imprimir"}</span>
+            </span>
+            <span className="flex items-center gap-1">
+              <button className="btn btn-ghost btn-sm" onClick={() => test.mutate(x.id)}>Probar</button>
+              <Switch checked={x.active} onChange={(v) => toggle.mutate({ p: x, active: v })} label={`Activa ${x.name}`} />
+              <button className="btn btn-ghost btn-sm" aria-label="Eliminar" onClick={() => confirm(`¿Eliminar ${x.name}?`) && del.mutate(x.id)}><Trash2 size={14} /></button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(e) => { e.preventDefault(); add.mutate(undefined); }}>
+        <input className="input lg:col-span-2" required placeholder="Nombre (ej. Cocina caliente)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <input className="input lg:col-span-2" placeholder="IP, ej. 192.168.1.50:9100" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
+        <select className="input" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} aria-label="Qué imprime">{Object.entries(PRINTER_ROLE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <select className="input" value={f.paper} onChange={(e) => setF({ ...f, paper: e.target.value })} aria-label="Papel"><option value="80mm">80 mm</option><option value="58mm">58 mm</option></select>
+        <select className="input" value={f.stationId} onChange={(e) => setF({ ...f, stationId: e.target.value })} aria-label="Estación"><option value="">Todas las estaciones</option>{stations?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+        <button className="btn btn-primary"><Plus size={14} /> Agregar</button>
+      </form>
+      {!!st?.recent.length && (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-muted">Últimos trabajos</summary>
+          <ul className="mt-2 space-y-1">{st.recent.map((j) => <li key={j.id} className="flex justify-between gap-2"><span>{j.kind === "kitchen" ? "Comanda" : j.kind === "receipt" ? "Ticket" : "Prueba"} · {pname(j.printerId)}{j.error ? <span className="text-danger"> · {j.error}</span> : null}</span><span className="text-muted">{JOB_STATUS[j.status]}</span></li>)}</ul>
+        </details>
+      )}
     </Section>
   );
 }
@@ -178,6 +248,47 @@ function Pin({ hasPin }: { hasPin: boolean }) {
   );
 }
 
+type IntegrationState = { encryptionReady: boolean; providers: Record<"ghl" | "whatsapp", { status: string; hint: string | null }> };
+const PROVIDERS = {
+  ghl: { title: "GoHighLevel", desc: "Cada cliente de la Smart Card y cada domicilio entra como contacto en TU subcuenta, con etiquetas.", fields: [["token", "Token de integración privada", "pit-…"], ["locationId", "Location ID de la subcuenta", "Ej. aBc123…"]] },
+  whatsapp: { title: "WhatsApp Business", desc: "Avisos al cliente (pedido en camino, enlace de su tarjeta) desde TU número.", fields: [["token", "Token de acceso permanente", "EAAG…"], ["phoneNumberId", "Phone Number ID", "Solo números"]] },
+} as const;
+
+function IntegrationCard({ provider, state }: { provider: "ghl" | "whatsapp"; state: IntegrationState["providers"]["ghl"] }) {
+  const cfg = PROVIDERS[provider];
+  const [f, setF] = useState<Record<string, string>>({});
+  const save = useAction(() => ["PUT", `integrations/${provider}`, f], { success: "Credenciales guardadas y cifradas", onSuccess: () => setF({}) });
+  const test = useAction<void, { ok: boolean; message: string }>(() => ["POST", `integrations/${provider}/test`], { onSuccess: (r) => alert(r.message) });
+  const del = useAction(() => ["DELETE", `integrations/${provider}`], { success: "Integración desconectada" });
+  const label = state.status === "connected" ? "Conectada" : state.status === "error" ? "Con error" : "Sin conectar (modo prueba)";
+  return (
+    <div className="rounded-xl border border-line p-4">
+      <div className="mb-1 flex items-center justify-between"><p className="font-medium">{cfg.title}</p><span className={`chip py-1 text-xs ${state.status === "connected" ? "bg-brand text-white" : "bg-soft"}`}>{label}</span></div>
+      <p className="hint mb-3">{cfg.desc}</p>
+      {state.hint && <p className="mb-3 text-xs text-muted">{state.hint}</p>}
+      <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
+        {cfg.fields.map(([k, l, ph]) => <Field key={k} label={l}><input className="input" type={k === "token" ? "password" : "text"} autoComplete="off" required placeholder={ph} value={f[k] ?? ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></Field>)}
+        <div className="flex flex-wrap gap-2">
+          <button className="btn btn-primary" disabled={save.isPending}>Guardar</button>
+          {state.status !== "sandbox" && <button type="button" className="btn" disabled={test.isPending} onClick={() => test.mutate()}>Probar conexión</button>}
+          {state.status !== "sandbox" && <button type="button" className="btn btn-ghost" onClick={() => confirm(`¿Desconectar ${cfg.title}?`) && del.mutate(undefined)}>Desconectar</button>}
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Integrations() {
+  const { data } = useApi<IntegrationState>("integrations");
+  if (!data) return null;
+  return (
+    <Section id="integraciones" title="Integraciones" desc="Conexiones propias de este restaurante. Aplican a todas sus sucursales. Los tokens se guardan cifrados y no se vuelven a mostrar.">
+      {!data.encryptionReady && <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">Falta ENCRYPTION_KEY en el servidor: no se pueden guardar credenciales hasta configurarla.</p>}
+      <div className="grid gap-4 lg:grid-cols-2"><IntegrationCard provider="ghl" state={data.providers.ghl} /><IntegrationCard provider="whatsapp" state={data.providers.whatsapp} /></div>
+    </Section>
+  );
+}
+
 export default function Ajustes() {
   const s = useShell();
   const { data } = useApi<S>("settings");
@@ -189,8 +300,10 @@ export default function Ajustes() {
       <div className="mx-auto max-w-5xl space-y-4">
         <Section title="Marca" desc="Tu nombre, logo, colores, portada y mensaje de bienvenida."><BrandForm /></Section>
         <Operation s={data} />
-        <div className="grid gap-4 lg:grid-cols-2"><NamedList resource="stations" title="Estaciones de cocina" /><NamedList resource="printers" title="Impresoras de comandas" extra /></div>
+        <NamedList resource="stations" title="Estaciones de cocina" />
+        <Printers />
         <Team />
+        {s.role === "owner" && <Integrations />}
         <Pin hasPin={data.hasPin} />
       </div>
     </>

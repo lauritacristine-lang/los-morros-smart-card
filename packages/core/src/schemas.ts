@@ -21,7 +21,14 @@ export const tableIn = z.object({
 });
 export const tableStatusIn = z.object({ status: z.enum(TABLE_STATUSES) });
 export const stationIn = z.object({ name });
-export const printerIn = z.object({ name, paper: z.enum(["80mm", "58mm"]), stationId: uuid.nullable().optional() });
+export const printerIn = z.object({
+  name,
+  paper: z.enum(["80mm", "58mm"]),
+  stationId: uuid.nullable().optional(),
+  address: z.string().trim().max(80).regex(/^[a-zA-Z0-9.\-]+(:\d{2,5})?$/, "Escribe la IP de la impresora, ej. 192.168.1.50:9100").optional().nullable().or(z.literal("").transform(() => null)),
+  role: z.enum(["kitchen", "receipt", "both"]).default("kitchen"),
+  active: z.boolean().default(true),
+});
 
 export const categoryIn = z.object({
   name,
@@ -65,9 +72,10 @@ export const orderIn = z
     notes: optText(300),
     items: z.array(orderLineIn).min(1, "El pedido no tiene platos").max(100),
     idempotencyKey: z.string().max(80).optional(),
+    tabId: uuid.nullable().optional(),
   })
   .superRefine((o, c) => {
-    if ((o.channel === "qr" || o.channel === "waiter") && !o.tableId) c.addIssue({ code: "custom", message: "Elige una mesa", path: ["tableId"] });
+    if ((o.channel === "qr" || (o.channel === "waiter" && !o.tabId)) && !o.tableId) c.addIssue({ code: "custom", message: "Elige una mesa", path: ["tableId"] });
     if (o.channel === "delivery" && !o.address) c.addIssue({ code: "custom", message: "Falta la dirección", path: ["address"] });
     if ((o.channel === "delivery" || o.channel === "takeaway") && !o.customerName) c.addIssue({ code: "custom", message: "Falta el nombre", path: ["customerName"] });
   });
@@ -139,6 +147,7 @@ export const branchSettingsIn = z.object({
   servicePct: z.coerce.number().min(0).max(30),
   counterEnabled: z.boolean(),
   tabsEnabled: z.boolean(),
+  qrRequiresOpenTable: z.boolean(),
   googleReviewUrl: z.url().nullable().or(z.literal("").transform(() => null)),
   deliveryEnabled: z.boolean(),
   deliveryFee: moneyIn,
@@ -146,6 +155,26 @@ export const branchSettingsIn = z.object({
   deliveryZones: optText(500),
   supportWhatsapp: optText(30),
 }).partial();
+
+export const tabIn = z.object({ name: z.string().trim().min(1, "Escribe el nombre de la cuenta").max(60) });
+export const counterSaleIn = z.object({
+  items: z.array(orderLineIn).min(1, "El pedido no tiene platos").max(100),
+  customerName: optText(120),
+  notes: optText(300),
+  method: z.enum(PAYMENT_METHOD_KEYS),
+  idempotencyKey: z.string().max(80).optional(),
+});
+export const reportQueryIn = z.object({ from: day, to: day, scope: z.enum(["branch", "org"]).default("branch") });
+export const branchPriceIn = z.object({ price: moneyIn.nullable() });
+export const integrationProviderIn = z.enum(["ghl", "whatsapp"]);
+export const ghlConfigIn = z.object({
+  token: z.string().trim().min(10, "Pega el token de la integración privada").max(500),
+  locationId: z.string().trim().min(5, "Escribe el Location ID de la subcuenta").max(100),
+});
+export const whatsappConfigIn = z.object({
+  token: z.string().trim().min(10, "Pega el token de WhatsApp").max(1000),
+  phoneNumberId: z.string().trim().regex(/^\d{6,30}$/, "El Phone Number ID son solo números"),
+});
 
 export const pinIn = z.object({ pin: z.string().regex(/^\d{4,6}$/, "El PIN debe tener de 4 a 6 dígitos"), currentPin: z.string().optional() });
 

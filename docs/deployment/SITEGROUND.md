@@ -15,6 +15,8 @@ En el asistente de SiteGround: preajuste **Custom**, rama `main`, Node 22, gesto
 
 SiteGround define solo `DATA_DIR`, `SITE_URL` y `NODE_DISABLE_COMPILE_CACHE`. Si no hay `DATABASE_URL`, la app guarda la base (PGlite) y las fotos dentro de `DATA_DIR`.
 
+> **Para operar un restaurante real, `DATABASE_URL` es obligatoria.** Con PGlite la app abre, pero el worker no corre (GHL y WhatsApp nunca salen) y la base vive en un archivo del servidor. Comprueba en `https://<tu-dominio>/api/v1/health` que diga `"db":"postgres"` y `"encryption":true`.
+
 | Campo | Valor |
 |---|---|
 | Origen | GitHub → `lauritacristine-lang/los-morros-smart-card`, rama `main` (o `develop` para un entorno de pruebas) |
@@ -38,8 +40,7 @@ SiteGround define solo `DATA_DIR`, `SITE_URL` y `NODE_DISABLE_COMPILE_CACHE`. Si
 | `UPLOAD_DIR` | opcional; por defecto `DATA_DIR/uploads` |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | opcional, entrar con Google |
 | `ANTHROPIC_API_KEY` | opcional, importar menú con IA |
-| `GHL_PRIVATE_TOKEN`, `GHL_LOCATION_ID` | opcional, sincronizar Smart Card con GHL |
-| `ENCRYPTION_KEY` | 32 bytes en base64 (`openssl rand -base64 32`) |
+| `ENCRYPTION_KEY` | **obligatoria**: 32 bytes en base64 (`openssl rand -base64 32`). Cifra las credenciales de GHL y WhatsApp de cada restaurante. Si la cambias, hay que volver a guardar las integraciones |
 
 ## 4. Dominio y HTTPS
 Apunta un subdominio del dominio de Los Morros (ej. `pedidos.<dominio>` o `app.<dominio>`) al proyecto y activa el certificado. Las cartas QR quedarán como `https://<subdominio>/m/...`: **define el dominio antes de imprimir QR**.
@@ -62,8 +63,16 @@ También funciona con Google Workspace (`smtps://usuario:CONTRASEÑA_DE_APLICACI
 ## 7. Fotos subidas
 La app guarda las imágenes en `UPLOAD_DIR`. Confirma con SiteGround que esa carpeta **sobrevive a cada nuevo despliegue**; si no, hay que mover las imágenes a S3/R2 (en `BACKLOG.md`).
 
-## 8. Worker (opcional)
-Para GHL y WhatsApp, crea un **segundo proyecto Node.js** con el mismo repositorio y variables, y arranque `npm run worker`. Sin worker la app funciona; los eventos quedan en cola.
+## 8. Worker (necesario para GHL y WhatsApp)
+Crea un **segundo proyecto Node.js** con el mismo repositorio y las mismas variables (`DATABASE_URL` y `ENCRYPTION_KEY` incluidas) y arranque `npm run worker`. Sin worker la app funciona, pero los eventos quedan en cola y no llegan a GHL ni a WhatsApp.
+
+GHL y WhatsApp ya **no** se configuran con variables de entorno: cada restaurante pone su token y su location (o su número de WhatsApp) en **Ajustes → Integraciones**, con botón de probar conexión. Si antes usabas `GHL_PRIVATE_TOKEN` y `GHL_LOCATION_ID`, captúralos ahí.
+
+## 8b. Tiempo real
+Las pantallas de cocina, pedidos y salón se actualizan al instante por Server-Sent Events (`/api/v1/<org>/<sucursal>/live`). Si el proxy de SiteGround acumulara la respuesta, la app sigue funcionando con actualización cada pocos segundos. Usa **una sola instancia** de la app web (ver D20 en `DECISIONS.md`).
+
+## 8c. Impresoras
+Las impresoras térmicas están en la red del restaurante y la app en SiteGround, así que se usa el puente del local (`tools/print-bridge`, ver su README): corre en una computadora o Raspberry Pi del restaurante con el token que se crea en **Ajustes → Impresoras**. No hay que abrir puertos en el router.
 
 ## 9. Respaldos y actualizaciones
 - Activa los respaldos diarios de la base en SiteGround.

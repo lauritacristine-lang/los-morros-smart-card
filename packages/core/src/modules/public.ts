@@ -6,6 +6,7 @@ import {
 import { AppError } from "../errors";
 import { emit, notify } from "../events";
 import { claimPaidIn, parse, reviewIn } from "../schemas";
+import { effective, inMenu, overridesFor } from "../menu-scope";
 import { enabledModules, inBranch, type TenantContext } from "../tenant";
 import { refreshTableStatus } from "./floor";
 import { categoryOpen, localHHMM } from "./menu";
@@ -31,10 +32,12 @@ async function byToken(db: DB, token: string) {
 async function publicMenu(ctx: TenantContext) {
   const settings = await getBranchSettings(ctx);
   const now = localHHMM(settings.timezone);
-  const cats = (await ctx.db.select().from(menuCategories).where(inBranch(ctx, menuCategories)).orderBy(asc(menuCategories.sort))).filter((c) => categoryOpen(c, now));
+  const cats = (await ctx.db.select().from(menuCategories).where(await inMenu(ctx, menuCategories)).orderBy(asc(menuCategories.sort))).filter((c) => categoryOpen(c, now));
   const catIds = new Set(cats.map((c) => c.id));
-  const prods = (await ctx.db.select().from(products).where(inBranch(ctx, products)).orderBy(asc(products.sort), asc(products.name)))
+  const rawProds = (await ctx.db.select().from(products).where(await inMenu(ctx, products)).orderBy(asc(products.sort), asc(products.name)))
     .filter((p) => !p.categoryId || catIds.has(p.categoryId));
+  const ov = await overridesFor(ctx, rawProds.map((p) => p.id));
+  const prods = rawProds.map((p) => effective(p, ov));
   const vars = await ctx.db.select().from(productVariants).where(eq(productVariants.organizationId, ctx.organizationId)).orderBy(asc(productVariants.sort));
   const mods = await ctx.db.select().from(productModifiers).where(eq(productModifiers.organizationId, ctx.organizationId)).orderBy(asc(productModifiers.sort));
   // "Lo más pedido": top 4 de los últimos 30 días
@@ -72,11 +75,13 @@ export async function publicTable(db: DB, token: string) {
     tableAccount(ctx, table.id),
     ctx.modules.includes("trivia") ? publicGame(ctx) : Promise.resolve(null),
   ]);
+  const settings = await getBranchSettings(ctx);
+  const tableClosed = settings.qrRequiresOpenTable && table.status === "free";
   return {
-    table: { number: table.number, status: table.status },
+    table: { number: table.number, status: table.status, closed: tableClosed },
     brand, menu, account, trivia,
     paymentMethods: methods.map(({ kind, label, details, url, imageUrl }) => ({ kind, label, details, url, imageUrl })),
-    canOrder: ctx.modules.includes("orders") && brand.isOpen,
+    canOrder: ctx.modules.includes("orders") && brand.isOpen && !tableClosed,
     loyalty: ctx.modules.includes("loyalty") ? { orgSlug: ctx.organizationSlug } : null,
   };
 }
@@ -94,6 +99,9 @@ async function tableAccount(ctx: TenantContext, tableId: string) {
 
 export async function publicCreateOrder(db: DB, token: string, input: Record<string, unknown>) {
   const { ctx, table } = await byToken(db, token);
+  const settings = await getBranchSettings(ctx);
+  if (settings.qrRequiresOpenTable && table.status === "free")
+    throw new AppError("TABLE_CLOSED", "Pide a tu mesero que abra la mesa para poder ordenar desde aquí.");
   return createOrder(ctx, { ...input, channel: "qr", tableId: table.id }, { public: true });
 }
 

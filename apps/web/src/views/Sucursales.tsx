@@ -44,6 +44,33 @@ function BranchCard({ b, current }: { b: Branch; current: boolean }) {
   );
 }
 
+function SharedMenu({ branches }: { branches: Branch[] }) {
+  const s = useShell();
+  const { data } = useApi<{ enabled: boolean; catalogBranchId: string | null }>("shared-menu");
+  const [catalog, setCatalog] = useState("");
+  const set = useAction<{ enabled: boolean }>((v) => ["PUT", "shared-menu", { enabled: v.enabled, catalogBranchId: catalog || data?.catalogBranchId || null }], { success: "Carta actualizada" });
+  if (!data || s.role !== "owner") return null;
+  return (
+    <section className="card mb-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="max-w-2xl">
+          <p className="font-semibold">Una sola carta para todas las sucursales</p>
+          <p className="hint">Editas la carta una vez en la sucursal catálogo y todas la ven. Cada sucursal pone su propio precio (si es distinto) y marca sus agotados. Las estaciones e insumos de cada local se enlazan por nombre.</p>
+          {!data.enabled && branches.length > 1 && <p className="hint mt-1">Al encenderla, la carta de la sucursal catálogo reemplaza a las copias de las demás (las copias quedan guardadas, no se borran).</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select className="input h-9 w-auto" value={catalog || data.catalogBranchId || ""} onChange={(e) => setCatalog(e.target.value)} aria-label="Sucursal catálogo">
+            <option value="">Catálogo: la primera sucursal</option>
+            {branches.map((b) => <option key={b.id} value={b.id}>Catálogo: {b.name}</option>)}
+          </select>
+          {data.enabled && catalog && catalog !== data.catalogBranchId && <button className="btn btn-secondary btn-sm" onClick={() => set.mutate({ enabled: true })}>Cambiar catálogo</button>}
+          <Switch checked={data.enabled} disabled={set.isPending} onChange={(v) => (!v || confirm("¿Usar una sola carta para todas las sucursales?")) && set.mutate({ enabled: v })} label="Carta compartida" />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function Sucursales() {
   const s = useShell();
   const router = useRouter();
@@ -58,6 +85,7 @@ export default function Sucursales() {
     <>
       <HowItWorks id="sucursales" title="Sucursales" intro="Cada sucursal tiene sus mesas, pedidos, caja, inventario y equipo; la marca y los clientes de la tarjeta son de todo el restaurante." steps={["Crea la sucursal y copia la carta, los pagos y los ajustes de otra.", "Te llevamos a Mesas para crear sus mesas y QR.", "En Ajustes → Equipo eliges en qué sucursales trabaja cada persona."]} />
       <PageHeader icon={Building2} title="Sucursales" subtitle={`${data.filter((b) => b.active).length} activas de ${data.length}`} />
+      <SharedMenu branches={data} />
       <form className="card mb-6" onSubmit={(e) => { e.preventDefault(); create.mutate(undefined); }}>
         <p className="mb-3 font-semibold">Nueva sucursal</p>
         <div className="grid gap-3 sm:grid-cols-3">

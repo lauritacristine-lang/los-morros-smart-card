@@ -1,4 +1,5 @@
 "use client";
+import { Printer } from "lucide-react";
 import { useAction, useShell } from "@/lib/client";
 import { money, minutesSince } from "@/lib/format";
 import { CHANNEL, ORDER_STATUS, PAY_METHOD } from "@/i18n/es";
@@ -13,7 +14,7 @@ export type Order = {
 const NEXT: Record<string, { to: string; label: string }[]> = {
   new: [{ to: "in_kitchen", label: "Aceptar" }],
   in_kitchen: [{ to: "ready", label: "Marcar listo" }],
-  ready: [{ to: "served", label: "Entregado a la mesa" }],
+  ready: [{ to: "served", label: "Entregado" }],
 };
 const NEXT_DELIVERY: Record<string, { to: string; label: string }[]> = {
   new: [{ to: "in_kitchen", label: "Aceptar" }],
@@ -27,6 +28,7 @@ export function OrderCard({ o, currency = "MXN" }: { o: Order; currency?: string
   const pin = usePinPrompt();
   const delivery = o.channel === "delivery" || o.channel === "takeaway";
   const move = useAction<{ to: string; pin?: string }>((v) => ["POST", `orders/${o.id}/transition`, v]);
+  const reprint = useAction<"kitchen" | "receipt">((kind) => ["POST", `orders/${o.id}/print`, { kind }], { success: "Enviado a la impresora" });
   const canAct = s.role !== "kitchen" || ["in_kitchen", "new"].includes(o.status);
   const actions = ((delivery ? NEXT_DELIVERY : NEXT)[o.status] ?? []).filter(() => canAct);
   const open = !["served", "delivered", "cancelled"].includes(o.status);
@@ -63,6 +65,10 @@ export function OrderCard({ o, currency = "MXN" }: { o: Order; currency?: string
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
         <span className="font-semibold">{money(o.total, currency)}</span>
         <div className="flex flex-wrap gap-2">
+          {o.status !== "new" && o.status !== "cancelled" && (
+            <button className="btn btn-ghost btn-sm" disabled={reprint.isPending} title={o.payStatus === "paid" ? "Reimprimir ticket" : "Reimprimir comanda"} aria-label={o.payStatus === "paid" ? "Reimprimir ticket" : "Reimprimir comanda"}
+              onClick={() => reprint.mutate(o.payStatus === "paid" && s.role !== "kitchen" ? "receipt" : "kitchen")}><Printer size={14} /></button>
+          )}
           {open && s.role !== "kitchen" && <button className="btn btn-ghost btn-sm text-danger" disabled={move.isPending} onClick={cancel}>Anular</button>}
           {actions.map((a) => <button key={a.to} className="btn btn-primary btn-sm" disabled={move.isPending} onClick={() => move.mutate({ to: a.to })}>{a.label}</button>)}
         </div>

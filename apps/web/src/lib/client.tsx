@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ShellData } from "@/server/session";
 import { toast } from "@/components/ui/toast";
@@ -23,6 +23,8 @@ export async function request<T = unknown>(url: string, method = "GET", body?: u
 }
 
 const ShellCtx = createContext<ShellData | null>(null);
+/** true mientras el canal en tiempo real está conectado: el sondeo pasa a ser solo respaldo */
+const LiveCtx = createContext(false);
 export const useShell = () => {
   const v = useContext(ShellCtx);
   if (!v) throw new Error("useShell fuera del panel");
@@ -33,9 +35,29 @@ export function Providers({ shell, children }: { shell: ShellData | null; childr
   const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 2000, refetchOnWindowFocus: true, retry: 1 } } }));
   return (
     <QueryClientProvider client={qc}>
-      <ShellCtx.Provider value={shell}>{children}</ShellCtx.Provider>
+      <ShellCtx.Provider value={shell}>{shell ? <LiveSync shell={shell}>{children}</LiveSync> : children}</ShellCtx.Provider>
     </QueryClientProvider>
   );
+}
+
+/** Escucha los avisos de la sucursal y refresca lo que está en pantalla al instante. */
+function LiveSync({ shell, children }: { shell: ShellData; children: React.ReactNode }) {
+  const qc = useQueryClient();
+  const [connected, setConnected] = useState(false);
+  const base = `/api/v1/${shell.org}/${shell.branch}`;
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return;
+    const es = new EventSource(`${base}/live`);
+    let t: ReturnType<typeof setTimeout> | null = null;
+    es.addEventListener("hello", () => setConnected(true));
+    es.onmessage = () => {
+      if (t) return; // agrupa ráfagas (un pedido genera varios avisos)
+      t = setTimeout(() => { t = null; qc.invalidateQueries({ queryKey: [base], type: "active" }); }, 250);
+    };
+    es.onerror = () => setConnected(false);
+    return () => { if (t) clearTimeout(t); es.close(); setConnected(false); };
+  }, [base, qc]);
+  return <LiveCtx.Provider value={connected}>{children}</LiveCtx.Provider>;
 }
 
 /** URL base de la API del tenant actual */
@@ -47,11 +69,13 @@ export function useApiBase() {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function useApi<T = any>(path: string | null, opts: { live?: number; enabled?: boolean } = {}) {
   const base = useApiBase();
+  const connected = useContext(LiveCtx);
   return useQuery<T>({
     queryKey: [base, path],
     queryFn: () => request<T>(`${base}/${path}`),
     enabled: path !== null && opts.enabled !== false,
-    refetchInterval: opts.live,
+    // Con tiempo real conectado, el sondeo queda como respaldo cada 30 s (o más si la pantalla pedía menos)
+    refetchInterval: opts.live ? (connected ? Math.max(opts.live, 30_000) : opts.live) : undefined,
   });
 }
 

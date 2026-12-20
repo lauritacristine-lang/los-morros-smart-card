@@ -15,7 +15,7 @@ En el asistente de SiteGround: preajuste **Custom**, rama `main`, Node 22, gesto
 
 SiteGround define solo `DATA_DIR`, `SITE_URL` y `NODE_DISABLE_COMPILE_CACHE`. Si no hay `DATABASE_URL`, la app guarda la base (PGlite) y las fotos dentro de `DATA_DIR`.
 
-> **Para operar un restaurante real, `DATABASE_URL` es obligatoria.** Con PGlite la app abre, pero el worker no corre (GHL y WhatsApp nunca salen) y la base vive en un archivo del servidor. Comprueba en `https://<tu-dominio>/api/v1/health` que diga `"db":"postgres"` y `"encryption":true`.
+> **Para operar un restaurante real, `DATABASE_URL` es obligatoria.** Con PGlite la base vive en un archivo del servidor y se puede perder en un despliegue. Comprueba en `https://<tu-dominio>/api/v1/health` que diga `"db":"postgres"` y `"encryption":true`.
 
 | Campo | Valor |
 |---|---|
@@ -63,8 +63,8 @@ También funciona con Google Workspace (`smtps://usuario:CONTRASEÑA_DE_APLICACI
 ## 7. Fotos subidas
 La app guarda las imágenes en `UPLOAD_DIR`. Confirma con SiteGround que esa carpeta **sobrevive a cada nuevo despliegue**; si no, hay que mover las imágenes a S3/R2 (en `BACKLOG.md`).
 
-## 8. Worker (necesario para GHL y WhatsApp)
-Crea un **segundo proyecto Node.js** con el mismo repositorio y las mismas variables (`DATABASE_URL` y `ENCRYPTION_KEY` incluidas) y arranque `npm run worker`. Sin worker la app funciona, pero los eventos quedan en cola y no llegan a GHL ni a WhatsApp.
+## 8. Cola de GHL y WhatsApp (sin segundo proyecto)
+La app web procesa sola la cola de eventos que van a GHL y WhatsApp: no hace falta un segundo proyecto (SiteGround no permite elegir el comando de arranque; siempre usa `npm start`). Si algún día corres el worker aparte (`npm run worker` en otro servidor), pon `WORKER_IN_APP=false` en la app web; aunque corran los dos, ningún evento se envía dos veces.
 
 GHL y WhatsApp ya **no** se configuran con variables de entorno: cada restaurante pone su token y su location (o su número de WhatsApp) en **Ajustes → Integraciones**, con botón de probar conexión. Si antes usabas `GHL_PRIVATE_TOKEN` y `GHL_LOCATION_ID`, captúralos ahí.
 

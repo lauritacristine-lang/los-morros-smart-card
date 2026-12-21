@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lt, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, ne, isNull } from "drizzle-orm";
 import { diningTables, orderItems, orders, reviews, stations, zones } from "@fro/db";
 import { fromCents, toCents } from "../money";
 import { guard } from "../permissions";
@@ -50,7 +50,7 @@ export async function dashboard(ctx: TenantContext, days: 7 | 30 | 90 = 7) {
     ctx.db.select({ id: orders.id, number: orders.number, status: orders.status, channel: orders.channel, total: orders.total, createdAt: orders.createdAt, tableNumber: diningTables.number })
       .from(orders).leftJoin(diningTables, eq(diningTables.id, orders.tableId))
       .where(and(inBranch(ctx, orders), gte(orders.createdAt, dayStart(0)))).orderBy(desc(orders.createdAt)).limit(8),
-    ctx.db.select().from(reviews).where(and(inBranch(ctx, reviews), gte(reviews.createdAt, dayStart(-29)))).orderBy(desc(reviews.createdAt)),
+    ctx.db.select().from(reviews).where(and(inBranch(ctx, reviews), isNull(reviews.productId), gte(reviews.createdAt, dayStart(-29)))).orderBy(desc(reviews.createdAt)),
   ]);
   const occupied = tables.filter((t) => t.status !== "free").length;
   return {

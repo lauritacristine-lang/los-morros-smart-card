@@ -326,6 +326,10 @@ export const products = pgTable(
     spicyLevel: integer("spicy_level").notNull().default(0),
     isAvailable: boolean("is_available").notNull().default(true),
     photoUrl: text("photo_url"),
+    /** Video corto del plato (subido al servidor, /files/...). */
+    videoUrl: text("video_url"),
+    /** Ingredientes que ve el comensal en la carta (la receta de Inventario es interna). */
+    ingredients: text("ingredients").array().notNull().default(sql`'{}'::text[]`),
     allergens: text("allergens").array().notNull().default(sql`'{}'::text[]`),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     sort: integer("sort").notNull().default(0),
@@ -632,10 +636,15 @@ export const reviews = pgTable("reviews", {
   branchId: branch(),
   orderId: uuid("order_id").references(() => orders.id, { onDelete: "set null" }),
   tableId: uuid("table_id").references(() => diningTables.id, { onDelete: "set null" }),
+  /** Con plato: reseña pública del plato. Sin plato: calificación del servicio (solo la ve el restaurante). */
+  productId: uuid("product_id").references(() => products.id, { onDelete: "cascade" }),
+  authorName: text("author_name"),
+  /** El restaurante puede ocultar una reseña de plato de la carta. */
+  hidden: boolean("hidden").notNull().default(false),
   rating: integer("rating").notNull(),
   comment: text("comment"),
   createdAt: created(),
-});
+}, (t) => [index("reviews_product").on(t.productId, t.createdAt)]);
 
 export const notifications = pgTable("notifications", {
   id: id(),

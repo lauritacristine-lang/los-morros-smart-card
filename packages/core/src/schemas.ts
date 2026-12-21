@@ -49,6 +49,9 @@ export const productIn = z.object({
   spicyLevel: z.coerce.number().int().min(0).max(3).default(0),
   isAvailable: z.boolean().default(true),
   photoUrl: z.string().max(500).nullable().optional(),
+  // Solo videos subidos aquí (/files/...): nada de enlaces externos que se puedan caer o cambiar.
+  videoUrl: z.string().regex(/^\/files\/[a-f0-9-]{8}-[a-f0-9]{24}\.(mp4|webm|mov)$/, "Video inválido").nullable().optional(),
+  ingredients: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
   allergens: z.array(z.enum(ALLERGENS)).default([]),
   tags: z.array(z.enum(PRODUCT_TAGS)).default([]),
   variants: z.array(optionIn).max(20).default([]),
@@ -193,6 +196,13 @@ export const memberIn = z.object({ displayName: name, email: z.email(), role: z.
 export const memberPatchIn = z.object({ role: z.enum(ROLES).optional(), active: z.boolean().optional(), displayName: name.optional(), branchIds: z.array(uuid).nullable().optional() });
 export const moduleIn = z.object({ module: z.enum(MODULES), enabled: z.boolean() });
 export const reviewIn = z.object({ rating: z.coerce.number().int().min(1).max(5), comment: optText(500), orderId: uuid.optional() });
+export const productReviewIn = z.object({
+  productId: uuid,
+  rating: z.coerce.number().int().min(1).max(5),
+  comment: optText(400),
+  authorName: z.string().trim().min(1, "Escribe tu nombre").max(40),
+});
+export const reviewHiddenIn = z.object({ hidden: z.boolean() });
 export const claimPaidIn = z.object({ method: z.enum(PAYMENT_METHOD_KEYS) });
 
 export function parse<T extends z.ZodType>(schema: T, data: unknown): z.infer<T> {

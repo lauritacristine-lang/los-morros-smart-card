@@ -11,6 +11,7 @@ import { enabledModules, inBranch, type TenantContext } from "../tenant";
 import { refreshTableStatus } from "./floor";
 import { categoryOpen, localHHMM } from "./menu";
 import { createOrder } from "./orders";
+import * as tableCart from "./table-cart";
 import { getBranchSettings, getBranding } from "./settings";
 import { publicGame, submitAnswers } from "./trivia";
 
@@ -100,18 +101,19 @@ async function brandFor(ctx: TenantContext) {
 export async function publicTable(db: DB, token: string) {
   const { ctx, table, qr } = await byToken(db, token);
   await db.update(qrCodes).set({ scans: sql`${qrCodes.scans} + 1` }).where(eq(qrCodes.id, qr.id));
-  const [menu, brand, methods, account, trivia, reviewable] = await Promise.all([
+  const [menu, brand, methods, account, trivia, reviewable, cart] = await Promise.all([
     publicMenu(ctx), brandFor(ctx),
     db.select().from(paymentMethods).where(and(inBranch(ctx, paymentMethods), eq(paymentMethods.enabled, true))).orderBy(asc(paymentMethods.sort)),
     tableAccount(ctx, table.id),
     ctx.modules.includes("trivia") ? publicGame(ctx) : Promise.resolve(null),
     reviewableProducts(ctx, table.id),
+    tableCart.getCart(db, table),
   ]);
   const settings = await getBranchSettings(ctx);
   const tableClosed = settings.qrRequiresOpenTable && table.status === "free";
   return {
     table: { number: table.number, status: table.status, closed: tableClosed },
-    brand, menu, account, trivia, reviewableProductIds: reviewable,
+    brand, menu, account, trivia, reviewableProductIds: reviewable, cart,
     paymentMethods: methods.map(({ kind, label, details, url, imageUrl }) => ({ kind, label, details, url, imageUrl })),
     canOrder: ctx.modules.includes("orders") && brand.isOpen && !tableClosed,
     loyalty: ctx.modules.includes("loyalty") ? { orgSlug: ctx.organizationSlug } : null,
@@ -123,7 +125,7 @@ async function tableAccount(ctx: TenantContext, tableId: string) {
   if (!open.length) return { orders: [], total: 0, payStatus: null };
   const items = await ctx.db.select().from(orderItems).where(sql`${orderItems.orderId} in ${open.map((o) => o.id)}`);
   return {
-    orders: open.map((o) => ({ number: o.number, status: o.status, total: o.total, items: items.filter((i) => i.orderId === o.id).map(({ name, qty, lineTotal, variantName }) => ({ name, qty, lineTotal, variantName })) })),
+    orders: open.map((o) => ({ number: o.number, status: o.status, total: o.total, items: items.filter((i) => i.orderId === o.id).map(({ name, qty, lineTotal, variantName, dinerName }) => ({ name, qty, lineTotal, variantName, dinerName })) })),
     total: open.reduce((a, o) => a + Number(o.total), 0),
     payStatus: open.some((o) => o.payStatus === "claimed") ? "claimed" : "unpaid",
   };
@@ -135,6 +137,24 @@ export async function publicCreateOrder(db: DB, token: string, input: Record<str
   if (settings.qrRequiresOpenTable && table.status === "free")
     throw new AppError("TABLE_CLOSED", "Pide a tu mesero que abra la mesa para poder ordenar desde aquí.");
   return createOrder(ctx, { ...input, channel: "qr", tableId: table.id }, { public: true });
+}
+
+/* Pedido compartido de la mesa (ver table-cart.ts) */
+export async function publicCart(db: DB, token: string) {
+  const { table } = await byToken(db, token);
+  return tableCart.getCart(db, table);
+}
+export async function publicCartAdd(db: DB, token: string, input: unknown) {
+  const { ctx, table } = await byToken(db, token);
+  return tableCart.addToCart(ctx, table, input);
+}
+export async function publicCartUpdate(db: DB, token: string, itemId: string, input: unknown) {
+  const { ctx, table } = await byToken(db, token);
+  return tableCart.updateCartItem(ctx, table, itemId, input);
+}
+export async function publicCartSend(db: DB, token: string, input: unknown) {
+  const { ctx, table } = await byToken(db, token);
+  return tableCart.sendCart(ctx, table, input);
 }
 
 export async function publicCallWaiter(db: DB, token: string, reason: "call" | "bill" = "call") {

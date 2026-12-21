@@ -50,6 +50,13 @@
       "when": 1797885058971,
       "tag": "0006_carta_video_resenas",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797892709877,
+      "tag": "0007_pedido_compartido_mesa",
+      "breakpoints": true
     }
   ]
 }

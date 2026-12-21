@@ -84,7 +84,7 @@ export async function createOrder(ctx: TenantContext, input: unknown, opts: { pu
     });
     const unit = toCents(p.price) + toCents(variant?.priceDelta ?? 0) + chosen.reduce((a, m) => a + toCents(m.priceDelta), 0);
     if (unit < 0) throw new AppError("VALIDATION_ERROR", "Precio inválido");
-    return { p, variant, chosen, qty: i.qty, notes: i.notes ?? null, unit, line: unit * i.qty };
+    return { p, variant, chosen, qty: i.qty, notes: i.notes ?? null, dinerName: i.dinerName ?? null, unit, line: unit * i.qty };
   });
 
   const subtotal = lines.reduce((a, l) => a + l.line, 0);
@@ -131,6 +131,7 @@ export async function createOrder(ctx: TenantContext, input: unknown, opts: { pu
         qty: l.qty,
         lineTotal: fromCents(l.line),
         notes: l.notes,
+        dinerName: l.dinerName,
       })),
     );
     await tx.insert(orderStatusHistory).values({ organizationId: ctx.organizationId, orderId: o.id, fromStatus: null, toStatus: status, userId: ctx.userId });

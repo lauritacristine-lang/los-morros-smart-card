@@ -60,6 +60,7 @@ export async function queueKitchenTickets(tx: Executor, ctx: TenantContext, orde
       lines.push({ text: `${it.qty} x ${it.name}${it.variantName ? ` (${it.variantName})` : ""}`, bold: true, big: true });
       for (const m of (it.modifiers as string[] | null) ?? []) lines.push({ text: `   + ${m}` });
       if (it.notes) lines.push({ text: `   >> ${it.notes}`, bold: true });
+      if (it.dinerName) lines.push({ text: `   (${it.dinerName})` });
     }
     if (h.o.notes) lines.push({ text: "-".repeat(width(printer.paper)) }, { text: `Nota: ${h.o.notes}`, bold: true });
     return { ...scope(ctx), printerId: printer.id, orderId, kind: "kitchen" as const, doc: { paper: printer.paper, lines } };

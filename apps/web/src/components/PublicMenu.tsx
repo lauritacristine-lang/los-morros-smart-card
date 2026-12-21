@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { Bell, Copy, Minus, Play, Plus, Receipt, ShoppingBag, Star, Trophy, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Bell, Copy, Minus, Pencil, Play, Plus, Receipt, ShoppingBag, Star, Trophy, Users, X } from "lucide-react";
 import { request } from "@/lib/client";
 import { money } from "@/lib/format";
 import { ALLERGEN, ORDER_STATUS } from "@/i18n/es";
@@ -10,15 +10,51 @@ import { toast } from "./ui/toast";
 
 type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
 type PM = { kind: string; label: string; details: string | null; url: string | null; imageUrl: string | null };
-type Account = { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null }[] }[]; total: number; payStatus: string | null };
+type Account = { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null; dinerName?: string | null }[] }[]; total: number; payStatus: string | null };
+/** Línea del pedido compartido de la mesa (vive en el servidor: todos los celulares de la mesa ven lo mismo). */
+type SharedLine = { id: string; productId: string; variantId: string | null; modifierIds: string[]; qty: number; notes: string | null; dinerName: string | null };
 export type TableView = {
   table: { number: number; status: string; closed?: boolean }; brand: Brand; canOrder: boolean; paymentMethods: PM[]; account: Account;
   menu: { categories: { id: string; name: string }[]; products: MenuProduct[]; topProductIds: string[] };
   trivia: { id: string; prizePoints: number; questions: { id: string; question: string; options: string[] }[] } | null;
   loyalty: { orgSlug: string } | null;
   reviewableProductIds?: string[];
+  cart?: SharedLine[];
 };
 export type DeliveryView = { brand: Brand; menu: TableView["menu"]; paymentMethods: PM[]; delivery: { fee: number; hours: string | null; zones: string | null } };
+
+const DINER_KEY = "fro-diner-name";
+const AVATAR = ["#2BA9E0", "#E0712B", "#7A5AF8", "#12B76A", "#F04438", "#EAAA08", "#0BA5EC", "#D444F1"];
+function avatarColor(name: string | null) {
+  if (!name) return "#98A2B3";
+  let h = 0;
+  for (const ch of name.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR[h % AVATAR.length];
+}
+function Avatar({ name }: { name: string | null }) {
+  return <span className="grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold text-white" style={{ background: avatarColor(name) }}>{(name ?? "?").trim().charAt(0).toUpperCase() || "?"}</span>;
+}
+
+/** Al escanear el QR: nombre opcional para que la mesa sepa quién pidió qué. */
+function Welcome({ brand, table, initial, onDone, theme }: { brand: Brand; table: number; initial: string; onDone: (name: string) => void; theme: { bg: string; fg: string } }) {
+  const [name, setName] = useState(initial);
+  return (
+    <main className="flex min-h-screen flex-col" style={{ background: theme.bg, color: theme.fg }}>
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-6 pb-8 pt-16">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {brand.logoUrl ? <img src={brand.logoUrl} alt={brand.name} className="size-20 rounded-3xl object-cover" /> : <div className="grid size-20 place-items-center rounded-3xl text-2xl font-bold text-white" style={{ background: brand.primaryColor }}>{brand.name.slice(0, 2).toUpperCase()}</div>}
+        <p className="mt-6 text-sm opacity-70">Estás en la mesa {table} de</p>
+        <h1 className="text-3xl font-bold leading-tight">{brand.name}</h1>
+        <form className="mt-10 flex flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); onDone(name.trim()); }}>
+          <label className="text-sm font-semibold" htmlFor="diner">¿Cómo te llamas? <span className="font-normal opacity-60">(opcional)</span></label>
+          <input id="diner" className="input mt-2 h-12 text-base text-ink" placeholder="Tu nombre" maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} />
+          <p className="mt-2 flex items-center gap-1.5 text-xs opacity-70"><Users size={14} /> Toda la mesa arma un solo pedido. Tu nombre aparece junto a lo que pidas.</p>
+          <button className="mt-auto w-full rounded-2xl py-4 font-semibold text-white" style={{ background: brand.primaryColor }}>Ver la carta</button>
+        </form>
+      </div>
+    </main>
+  );
+}
 
 function Stars({ value, size = 12 }: { value: number; size?: number }) {
   return <span className="inline-flex items-center gap-0.5 text-amber-500">{[1, 2, 3, 4, 5].map((n) => <Star key={n} size={size} className={n <= Math.round(value) ? "fill-current" : "opacity-30"} />)}</span>;
@@ -111,6 +147,11 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const [picking, setPicking] = useState<MenuProduct | null>(null);
   const [detail, setDetail] = useState<MenuProduct | null>(null);
   const [rated, setRated] = useState<string[]>([]);
+  // Pedido compartido de la mesa
+  const [shared, setShared] = useState<SharedLine[]>((data as TableView).cart ?? []);
+  const [diner, setDiner] = useState("");
+  const [welcomed, setWelcomed] = useState(true);
+  const sendKey = useRef<string>("");
   const [pick, setPick] = useState<{ variantId: string | null; modifierIds: string[] }>({ variantId: null, modifierIds: [] });
   const [sheet, setSheet] = useState<null | "cart" | "account" | "pay" | "review" | "done">(null);
   const [busy, setBusy] = useState(false);
@@ -119,15 +160,51 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const [review, setReview] = useState({ rating: 0, comment: "" });
   const [cardId, setCardId] = useState("");
   const byId = useMemo(() => new Map(menu.products.map((p) => [p.id, p])), [menu.products]);
-  const total = cart.reduce((a, l) => a + lineUnit(byId.get(l.productId)!, l) * l.qty, 0);
+  const lines: { productId: string; variantId: string | null; modifierIds: string[]; qty: number }[] = mode === "table" ? shared.filter((l) => byId.has(l.productId)) : cart;
+  const total = lines.reduce((a, l) => a + lineUnit(byId.get(l.productId)!, l) * l.qty, 0);
+  const count = lines.reduce((a, l) => a + l.qty, 0);
+  const patchLine = (id: string, body: { qty?: number; notes?: string | null }) =>
+    request<SharedLine[]>(`${api}/cart/${id}`, "PATCH", body).then(setShared).catch((e) => toast(e instanceof Error ? e.message : "Error", "error"));
+  const sendShared = () => act(async () => {
+    if (!sendKey.current) sendKey.current = crypto.randomUUID();
+    try {
+      const o = await request<{ number: number }>(`${api}/cart/send`, "POST", { idempotencyKey: sendKey.current });
+      sendKey.current = "";
+      setShared([]); setDoneNumber(o.number); setSheet("done");
+    } catch (e) {
+      request<SharedLine[]>(`${api}/cart`).then(setShared).catch(() => undefined);
+      throw e;
+    }
+  });
   const tv = mode === "table" ? (data as TableView) : null;
   const canOrder = tv ? tv.canOrder : brand.isOpen;
   const top = menu.topProductIds.map((id) => byId.get(id)).filter((p): p is MenuProduct => !!p && p.isAvailable);
   const visible = menu.products.filter((p) => !cat || p.categoryId === cat);
 
   useEffect(() => { document.documentElement.style.setProperty("--brand-500", brand.primaryColor); }, [brand.primaryColor]);
+  useEffect(() => {
+    if (mode !== "table") return;
+    setDiner(localStorage.getItem(DINER_KEY) ?? "");
+    setWelcomed(!!sessionStorage.getItem(`fro-welcome:${api}`));
+  }, [mode, api]);
+  // La vista completa trae el carrito; entre una y otra se consulta solo el carrito cada 4 s (si la pantalla está visible)
+  const tableCart = (data as TableView).cart;
+  useEffect(() => { if (tableCart) setShared(tableCart); }, [tableCart]);
+  useEffect(() => {
+    if (mode !== "table") return;
+    const tick = () => { if (document.visibilityState === "visible") request<SharedLine[]>(`${api}/cart`).then(setShared).catch(() => undefined); };
+    const t = setInterval(tick, 4000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", tick); };
+  }, [mode, api]);
 
   const add = (p: MenuProduct, opts = { variantId: null as string | null, modifierIds: [] as string[] }) => {
+    if (mode === "table") {
+      request<SharedLine[]>(`${api}/cart`, "POST", { productId: p.id, ...opts, dinerName: diner || null })
+        .then((c) => { setShared(c); toast(`${p.name} agregado al pedido de la mesa`, "success"); })
+        .catch((e) => toast(e instanceof Error ? e.message : "Error", "error"));
+      return;
+    }
     const key = `${p.id}|${opts.variantId}|${opts.modifierIds.join(",")}`;
     setCart((c) => (c.some((x) => x.key === key) ? c.map((x) => (x.key === key ? { ...x, qty: x.qty + 1 } : x)) : [...c, { key, productId: p.id, qty: 1, notes: "", ...opts }]));
     toast(`${p.name} agregado`, "success");
@@ -164,6 +241,15 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
     </div>
   );
 
+  if (tv && !welcomed) return (
+    <Welcome brand={brand} table={tv.table.number} initial={diner} theme={theme} onDone={(name) => {
+      setDiner(name);
+      if (name) localStorage.setItem(DINER_KEY, name); else localStorage.removeItem(DINER_KEY);
+      sessionStorage.setItem(`fro-welcome:${api}`, "1");
+      setWelcomed(true);
+    }} />
+  );
+
   return (
     <div className="min-h-screen pb-28" style={{ background: theme.bg, color: theme.fg }}>
       <div className="mx-auto max-w-md">
@@ -174,6 +260,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
           {brand.logoUrl ? <img src={brand.logoUrl} alt={brand.name} className="size-16 rounded-2xl border-4 border-white object-cover" /> : <div className="grid size-16 place-items-center rounded-2xl border-4 border-white text-lg font-bold text-white" style={{ background: brand.primaryColor }}>{brand.name.slice(0, 2).toUpperCase()}</div>}
           <h1 className="mt-2 text-2xl font-bold">{brand.name}</h1>
           <p className="text-sm opacity-70">{tv ? `Menú digital · Mesa ${tv.table.number}` : "Pedidos a domicilio y para llevar"}</p>
+          {tv && <button onClick={() => setWelcomed(false)} className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-black/5 py-1 pl-1 pr-3 text-xs"><Avatar name={diner || null} /> {diner ? `Pides como ${diner}` : "Escribe tu nombre"} <Pencil size={12} className="opacity-60" /></button>}
           {brand.welcome && <p className="mt-2 text-sm">{brand.welcome}</p>}
           {tv?.table.closed && brand.isOpen ? <p className="mt-3 rounded-xl bg-black/5 px-3 py-2 text-sm">Tu mesa aún no está abierta. Pide a tu mesero que la abra para ordenar desde aquí. Mientras, puedes ver la carta o llamarlo.</p> : !canOrder && <p className="mt-3 rounded-xl bg-black/5 px-3 py-2 text-sm">En este momento no estamos recibiendo pedidos. Puedes ver la carta.</p>}
           {mode === "delivery" && (data as DeliveryView).delivery.hours && <p className="mt-2 text-xs opacity-70">Horario: {(data as DeliveryView).delivery.hours}{(data as DeliveryView).delivery.zones ? ` · Zonas: ${(data as DeliveryView).delivery.zones}` : ""}</p>}
@@ -198,10 +285,10 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
         </div>
       </div>
 
-      {cart.length > 0 && (
+      {count > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-20 p-4">
           <button onClick={() => setSheet("cart")} className="mx-auto flex w-full max-w-md items-center justify-between rounded-2xl px-5 py-4 font-semibold text-white shadow-xl" style={{ background: brand.primaryColor }}>
-            <span className="flex items-center gap-2"><ShoppingBag size={18} /> Ver pedido ({cart.reduce((a, l) => a + l.qty, 0)})</span><span>{cur(total)}</span>
+            <span className="flex items-center gap-2"><ShoppingBag size={18} /> {tv ? "Pedido de la mesa" : "Ver pedido"} ({count})</span><span>{cur(total)}</span>
           </button>
         </div>
       )}
@@ -243,7 +330,39 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
         </Sheet>
       )}
 
-      {sheet === "cart" && (
+      {sheet === "cart" && tv && (
+        <Sheet title="Pedido de la mesa" onClose={() => setSheet(null)}>
+          {!shared.length ? <p className="text-sm text-muted">Aún no hay platos. Agrega desde la carta; todos en la mesa verán lo mismo aquí.</p> : (
+            <ul className="mb-3 divide-y divide-line">{shared.map((l) => {
+              const p = byId.get(l.productId);
+              return (
+                <li key={l.id} className="py-3">
+                  <div className="flex items-start gap-2.5">
+                    <Avatar name={l.dinerName} />
+                    <div className="min-w-0 flex-1 text-sm">
+                      <p className="font-semibold leading-tight">{p?.name ?? "Plato no disponible"}{p && l.variantId ? ` (${p.variants.find((v) => v.id === l.variantId)?.name})` : ""}</p>
+                      <p className="text-xs text-muted">{l.dinerName ?? "Alguien de la mesa"}{p ? ` · ${cur(lineUnit(p, l) * l.qty)}` : ""}</p>
+                      {p && l.modifierIds.length > 0 && <p className="text-xs text-muted">{l.modifierIds.map((id) => p.modifiers.find((m) => m.id === id)?.name).join(", ")}</p>}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button className="rounded-full bg-soft p-1" aria-label="Quitar uno" onClick={() => patchLine(l.id, { qty: l.qty - 1 })}><Minus size={14} /></button>
+                      <span className="w-5 text-center text-sm">{l.qty}</span>
+                      <button className="rounded-full bg-soft p-1" aria-label="Agregar uno" disabled={l.qty >= 20} onClick={() => patchLine(l.id, { qty: l.qty + 1 })}><Plus size={14} /></button>
+                    </div>
+                  </div>
+                  <input key={`${l.id}:${l.notes ?? ""}`} className="input ml-9 mt-2 h-8 w-[calc(100%-2.25rem)] text-xs" placeholder="¿Alguna indicación? (sin cebolla…)" maxLength={200} defaultValue={l.notes ?? ""}
+                    onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== (l.notes ?? null)) patchLine(l.id, { notes: v }); }} aria-label={`Indicación para ${p?.name ?? "el plato"}`} />
+                </li>
+              );
+            })}</ul>
+          )}
+          <p className="mb-3 flex items-center gap-1.5 text-xs text-muted"><Users size={14} /> Todos en la mesa ven este pedido y pueden ajustarlo. Se manda a cocina una sola vez.</p>
+          <div className="mb-3 flex justify-between font-semibold"><span>Total</span><span>{cur(total)}</span></div>
+          <button className="btn btn-primary w-full" disabled={busy || !canOrder || !shared.length} onClick={sendShared}>Enviar a cocina</button>
+        </Sheet>
+      )}
+
+      {sheet === "cart" && !tv && (
         <Sheet title="Tu pedido" onClose={() => setSheet(null)}>
           <ul className="mb-4 space-y-3">{cart.map((l) => {
             const p = byId.get(l.productId)!;
@@ -288,7 +407,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
               {tv.account.orders.map((o) => (
                 <div key={o.number} className="mb-3 rounded-2xl bg-soft p-3 text-sm">
                   <p className="mb-1 flex justify-between font-medium"><span>Pedido #{o.number}</span><span>{ORDER_STATUS[o.status]}</span></p>
-                  {o.items.map((i, k) => <p key={k} className="flex justify-between"><span>{i.qty}× {i.name}{i.variantName ? ` (${i.variantName})` : ""}</span><span>{cur(i.lineTotal)}</span></p>)}
+                  {o.items.map((i, k) => <p key={k} className="flex justify-between gap-2"><span>{i.qty}× {i.name}{i.variantName ? ` (${i.variantName})` : ""}{i.dinerName ? <span className="text-xs text-muted"> · {i.dinerName}</span> : null}</span><span>{cur(i.lineTotal)}</span></p>)}
                 </div>
               ))}
               <p className="mb-4 flex justify-between text-lg font-bold"><span>Total</span><span>{cur(tv.account.total)}</span></p>

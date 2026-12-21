@@ -12,7 +12,10 @@ async function handle(req: NextRequest, { params }: Ctx) {
     assertSameOrigin(req);
     const { token, path = [] } = await params;
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-    if (!rateLimit(`p:${ip}:${token}`, req.method === "GET" ? 120 : 20, 60_000)) throw new AppError("RATE_LIMITED", "Espera un momento");
+    // El carrito compartido se consulta cada pocos segundos y se ajusta con +/−: necesita más margen que el resto
+    const isCart = path[0] === "cart";
+    const limit = req.method === "GET" ? (isCart ? 240 : 120) : isCart ? 90 : 20;
+    if (!rateLimit(`p:${ip}:${token}:${isCart ? "cart" : "x"}`, limit, 60_000)) throw new AppError("RATE_LIMITED", "Espera un momento");
     const d = await db();
     const key = `${req.method} ${path.join("/")}`;
     const body = (await readBody(req)) as Record<string, unknown> | undefined;
@@ -25,12 +28,18 @@ async function handle(req: NextRequest, { params }: Ctx) {
       case "POST reviews": return ok(await publicSvc.publicReview(d, token, body), 201);
       case "POST product-reviews": return ok(await publicSvc.publicProductReview(d, token, body), 201);
       case "POST loyalty": return ok(await loyalty.publicLinkTable(d, token, body));
+      case "GET cart": return ok(await publicSvc.publicCart(d, token));
+      case "POST cart": return ok(await publicSvc.publicCartAdd(d, token, body ?? {}), 201);
+      case "POST cart/send": return ok(await publicSvc.publicCartSend(d, token, body ?? {}), 201);
       case "GET trivia": return ok(await publicSvc.publicTrivia(d, token));
       case "POST trivia": return ok(await publicSvc.publicTrivia(d, token, body ?? {}));
-      default: throw new AppError("NOT_FOUND", "Ruta no encontrada");
+      default:
+        if (req.method === "PATCH" && path[0] === "cart" && path.length === 2 && /^[0-9a-f-]{36}$/.test(path[1]))
+          return ok(await publicSvc.publicCartUpdate(d, token, path[1], body ?? {}));
+        throw new AppError("NOT_FOUND", "Ruta no encontrada");
     }
   } catch (e) {
     return fail(e);
   }
 }
-export { handle as GET, handle as POST };
+export { handle as GET, handle as POST, handle as PATCH };

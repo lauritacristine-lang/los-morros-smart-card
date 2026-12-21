@@ -95,6 +95,8 @@ export const tenantRoutes: Route<C>[] = [
   ["DELETE", "products/:id", (c, r) => menu.deleteProduct(c, r.params.id)],
   ["POST", "products/:id/availability", (c, r) => menu.setAvailability(c, r.params.id, !!b(r).isAvailable)],
   ["POST", "products/:id/branch-price", (c, r) => menu.setBranchPrice(c, r.params.id, r.body)],
+  ["GET", "products/:id/reviews", (c, r) => menu.listProductReviews(c, r.params.id)],
+  ["PATCH", "reviews/:id", (c, r) => menu.setReviewHidden(c, r.params.id, r.body)],
 
   // Pedidos, cocina
   ["GET", "orders", (c, r) => ordersSvc.listOrders(c, { filter: (r.query.get("filter") ?? "all") as OrderFilter, sinceHours: Number(r.query.get("hours")) || 24 })],

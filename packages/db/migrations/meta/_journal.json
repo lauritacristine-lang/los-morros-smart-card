@@ -43,6 +43,13 @@
       "when": 1797774847136,
       "tag": "0005_impresion",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797885058971,
+      "tag": "0006_carta_video_resenas",
+      "breakpoints": true
     }
   ]
 }

@@ -1,11 +1,11 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
-import { menuCategories, productBranchOverrides, productModifiers, products, productVariants, stations } from "@fro/db";
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { menuCategories, productBranchOverrides, productModifiers, products, productVariants, reviews, stations } from "@fro/db";
 import { assertRefs, scopedCrud } from "../crud";
 import { AppError, notFound } from "../errors";
 import { audit } from "../events";
 import { guard } from "../permissions";
 import { assertMenuEditable, effective, inMenu, menuSource, overridesFor } from "../menu-scope";
-import { branchPriceIn, categoryIn, parse, productIn } from "../schemas";
+import { branchPriceIn, categoryIn, parse, productIn, reviewHiddenIn } from "../schemas";
 import { inBranch, scope, type TenantContext } from "../tenant";
 
 const baseCategoriesCrud = scopedCrud({ table: menuCategories, entity: "Categoría", schema: categoryIn, module: "digital_menu", read: "menu:read", write: "menu:manage", orderBy: "sort" });
@@ -157,4 +157,24 @@ export function localHHMM(timezone: string, d = new Date()) {
   } catch {
     throw new AppError("VALIDATION_ERROR", "Zona horaria inválida");
   }
+}
+
+/* ───────────── Reseñas de platos (las dejan los comensales desde el QR de su mesa) ───────────── */
+export async function listProductReviews(ctx: TenantContext, productId: string) {
+  guard(ctx, "digital_menu", "menu:read");
+  await assertInMenu(ctx, productId);
+  return ctx.db.select({ id: reviews.id, authorName: reviews.authorName, rating: reviews.rating, comment: reviews.comment, hidden: reviews.hidden, createdAt: reviews.createdAt })
+    .from(reviews).where(and(eq(reviews.organizationId, ctx.organizationId), eq(reviews.productId, productId)))
+    .orderBy(desc(reviews.createdAt)).limit(200);
+}
+
+/** Ocultar o volver a mostrar una reseña en la carta. No se borra: el restaurante la sigue viendo. */
+export async function setReviewHidden(ctx: TenantContext, id: string, input: unknown) {
+  guard(ctx, "digital_menu", "menu:manage");
+  const { hidden } = parse(reviewHiddenIn, input);
+  const [row] = await ctx.db.update(reviews).set({ hidden })
+    .where(and(eq(reviews.id, id), eq(reviews.organizationId, ctx.organizationId), isNotNull(reviews.productId))).returning({ id: reviews.id });
+  if (!row) throw notFound("Reseña");
+  await audit(ctx.db, ctx, hidden ? "hide" : "show", "review", id);
+  return { ok: true };
 }

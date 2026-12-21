@@ -5,7 +5,7 @@ import { money, minutesSince } from "@/lib/format";
 import { CHANNEL, ORDER_STATUS, PAY_METHOD } from "@/i18n/es";
 import { usePinPrompt } from "./ui/primitives";
 
-export type OrderItem = { id: string; name: string; qty: number; variantName: string | null; modifiers: string[]; notes: string | null; lineTotal: number };
+export type OrderItem = { id: string; name: string; qty: number; variantName: string | null; modifiers: string[]; notes: string | null; lineTotal: number; dinerName?: string | null };
 export type Order = {
   id: string; number: number; tableId: string | null; channel: string; status: string; payStatus: string; claimedMethod: string | null; tableNumber: number | null;
   customerName: string | null; customerPhone: string | null; address: string | null; notes: string | null; total: number; createdAt: string; acceptedAt: string | null; items: OrderItem[];
@@ -55,6 +55,7 @@ export function OrderCard({ o, currency = "MXN" }: { o: Order; currency?: string
         {o.items.map((i) => (
           <li key={i.id}>
             <b>{i.qty}×</b> {i.name}{i.variantName ? ` (${i.variantName})` : ""}
+            {i.dinerName && <span className="ml-1.5 rounded-full bg-soft px-2 py-0.5 text-xs text-muted">{i.dinerName}</span>}
             {!!i.modifiers?.length && <span className="text-muted"> · {i.modifiers.join(", ")}</span>}
             {i.notes && <span className="block text-xs text-amber-700">⚠ {i.notes}</span>}
           </li>

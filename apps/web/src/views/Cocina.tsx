@@ -38,6 +38,7 @@ function Ticket({ o, urgent }: { o: Order; urgent: boolean }) {
         {o.items.map((i) => (
           <li key={i.id} className="text-[15px]">
             <b>{i.qty}×</b> {i.name}{i.variantName ? ` (${i.variantName})` : ""}
+            {i.dinerName && <span className="ml-1.5 rounded-full bg-soft px-2 py-0.5 text-xs text-muted">{i.dinerName}</span>}
             {!!i.modifiers.length && <span className="block text-xs text-muted">{i.modifiers.join(" · ")}</span>}
             {i.notes && <span className="block text-xs font-medium text-amber-700">⚠ {i.notes}</span>}
           </li>

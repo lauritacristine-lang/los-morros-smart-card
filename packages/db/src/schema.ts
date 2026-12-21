@@ -447,7 +447,29 @@ export const orderItems = pgTable("order_items", {
   qty: integer("qty").notNull(),
   lineTotal: money("line_total").notNull(),
   notes: text("notes"),
+  /** Quién de la mesa lo pidió (nombre que escribió al escanear el QR). */
+  dinerName: text("diner_name"),
 });
+
+/** Pedido compartido de la mesa: todos los que escanean el QR ven y ajustan el mismo carrito hasta enviarlo a cocina.
+ *  Se vacía al enviarlo y cuando la mesa vuelve a quedar libre. */
+export const tableCartItems = pgTable(
+  "table_cart_items",
+  {
+    id: id(),
+    organizationId: org(),
+    branchId: branch(),
+    tableId: uuid("table_id").notNull().references(() => diningTables.id, { onDelete: "cascade" }),
+    productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    variantId: uuid("variant_id"),
+    modifierIds: uuid("modifier_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    qty: integer("qty").notNull(),
+    notes: text("notes"),
+    dinerName: text("diner_name"),
+    createdAt: created(),
+  },
+  (t) => [index("table_cart_table").on(t.tableId, t.createdAt)],
+);
 
 export const orderStatusHistory = pgTable("order_status_history", {
   id: id(),

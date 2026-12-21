@@ -64,7 +64,19 @@ export const orderLineIn = z.object({
   variantId: uuid.nullable().optional(),
   modifierIds: z.array(uuid).max(30).default([]),
   notes: optText(200),
+  dinerName: optText(40),
 });
+/** Pedido compartido de la mesa: agregar y ajustar platos antes de enviarlos a cocina. */
+export const cartAddIn = z.object({
+  productId: uuid,
+  qty: z.coerce.number().int().min(1).max(20).default(1),
+  variantId: uuid.nullable().optional(),
+  modifierIds: z.array(uuid).max(30).default([]),
+  notes: optText(200),
+  dinerName: optText(40),
+});
+export const cartUpdateIn = z.object({ qty: z.coerce.number().int().min(0).max(20).optional(), notes: optText(200) });
+export const cartSendIn = z.object({ idempotencyKey: z.string().min(8).max(80) });
 export const orderIn = z
   .object({
     channel: z.enum(["qr", "waiter", "delivery", "takeaway", "counter"]),

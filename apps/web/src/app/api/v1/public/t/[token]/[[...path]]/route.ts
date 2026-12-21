@@ -13,7 +13,7 @@ async function handle(req: NextRequest, { params }: Ctx) {
     const { token, path = [] } = await params;
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
     // El carrito compartido se consulta cada pocos segundos y se ajusta con +/−: necesita más margen que el resto
-    const isCart = path[0] === "cart";
+    const isCart = path[0] === "cart" || path[0] === "live";
     const limit = req.method === "GET" ? (isCart ? 240 : 120) : isCart ? 90 : 20;
     if (!rateLimit(`p:${ip}:${token}:${isCart ? "cart" : "x"}`, limit, 60_000)) throw new AppError("RATE_LIMITED", "Espera un momento");
     const d = await db();
@@ -28,6 +28,7 @@ async function handle(req: NextRequest, { params }: Ctx) {
       case "POST reviews": return ok(await publicSvc.publicReview(d, token, body), 201);
       case "POST product-reviews": return ok(await publicSvc.publicProductReview(d, token, body), 201);
       case "POST loyalty": return ok(await loyalty.publicLinkTable(d, token, body));
+      case "GET live": return ok(await publicSvc.publicLive(d, token));
       case "GET cart": return ok(await publicSvc.publicCart(d, token));
       case "POST cart": return ok(await publicSvc.publicCartAdd(d, token, body ?? {}), 201);
       case "POST cart/send": return ok(await publicSvc.publicCartSend(d, token, body ?? {}), 201);

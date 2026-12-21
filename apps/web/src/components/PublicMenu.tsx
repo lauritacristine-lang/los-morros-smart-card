@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Copy, Minus, Pencil, Play, Plus, Receipt, ShoppingBag, Star, Trophy, Users, X } from "lucide-react";
+import { Bell, Check, ChefHat, Copy, Minus, Pencil, Play, Plus, Receipt, ShoppingBag, Star, Trophy, Users, X } from "lucide-react";
 import { request } from "@/lib/client";
 import { money } from "@/lib/format";
 import { ALLERGEN, ORDER_STATUS } from "@/i18n/es";
@@ -12,6 +12,8 @@ type Brand = { name: string; primaryColor: string; logoUrl: string | null; cover
 type PM = { kind: string; label: string; details: string | null; url: string | null; imageUrl: string | null };
 type Account = { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null; dinerName?: string | null }[] }[]; total: number; payStatus: string | null };
 /** Línea del pedido compartido de la mesa (vive en el servidor: todos los celulares de la mesa ven lo mismo). */
+/** Avance de un pedido de la mesa: 0 Enviado · 1 Aceptado · 2 Preparando · 3 Listo · 4 Entregado (-1 cancelado). */
+type Tracked = { id: string; number: number; stage: number; times: { sent: string; accepted: string | null; preparing: string | null; ready: string | null }; items: { name: string; qty: number; variantName: string | null; dinerName: string | null }[] };
 type SharedLine = { id: string; productId: string; variantId: string | null; modifierIds: string[]; qty: number; notes: string | null; dinerName: string | null };
 export type TableView = {
   table: { number: number; status: string; closed?: boolean }; brand: Brand; canOrder: boolean; paymentMethods: PM[]; account: Account;
@@ -20,6 +22,7 @@ export type TableView = {
   loyalty: { orgSlug: string } | null;
   reviewableProductIds?: string[];
   cart?: SharedLine[];
+  tracking?: Tracked[];
 };
 export type DeliveryView = { brand: Brand; menu: TableView["menu"]; paymentMethods: PM[]; delivery: { fee: number; hours: string | null; zones: string | null } };
 
@@ -53,6 +56,45 @@ function Welcome({ brand, table, initial, onDone, theme }: { brand: Brand; table
         </form>
       </div>
     </main>
+  );
+}
+
+const STAGES = ["Enviado", "Aceptado", "Preparando", "Listo", "Entregado"];
+const STAGE_HINT = [
+  "El restaurante está revisando tu pedido.",
+  "Tu pedido entró a la cocina.",
+  "La cocina lo está preparando.",
+  "¡Está listo! En un momento llega a tu mesa.",
+  "Entregado en tu mesa. ¡Buen provecho!",
+];
+const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" }) : "");
+
+/** Línea de tiempo de un pedido, se actualiza sola mientras la carta está abierta. */
+function Timeline({ o, color }: { o: Tracked; color: string }) {
+  if (o.stage < 0) return <p className="text-sm font-medium text-danger">Este pedido se canceló. Pregunta a tu mesero si tienes dudas.</p>;
+  const times = [o.times.sent, o.times.accepted, o.times.preparing, o.times.ready, null];
+  return (
+    <div>
+      <ol className="grid grid-cols-5 gap-1" aria-label={`Pedido #${o.number}: ${STAGES[o.stage]}`}>
+        {STAGES.map((label, i) => {
+          const done = i <= o.stage, current = i === o.stage;
+          return (
+            <li key={label} className="flex flex-col items-center text-center" aria-current={current ? "step" : undefined}>
+              <div className="flex w-full items-center">
+                <span className={`h-1 flex-1 rounded-full ${i === 0 ? "invisible" : ""}`} style={{ background: i <= o.stage ? color : "#E4E7EC" }} />
+                <span className={`grid size-6 shrink-0 place-items-center rounded-full text-white ${current && o.stage < 4 ? "animate-pulse" : ""}`} style={{ background: done ? color : "#E4E7EC" }}>
+                  {done && <Check size={13} strokeWidth={3} />}
+                </span>
+                <span className={`h-1 flex-1 rounded-full ${i === 4 ? "invisible" : ""}`} style={{ background: i < o.stage ? color : "#E4E7EC" }} />
+              </div>
+              <span className={`mt-1 text-[11px] leading-tight ${current ? "font-semibold" : done ? "" : "text-muted"}`}>{label}</span>
+              {done && times[i] && <span className="text-[10px] text-muted">{hhmm(times[i])}</span>}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-2 text-sm">{STAGE_HINT[o.stage]}</p>
+    </div>
   );
 }
 
@@ -152,14 +194,18 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const [diner, setDiner] = useState("");
   const [welcomed, setWelcomed] = useState(true);
   const sendKey = useRef<string>("");
+  const [tracking, setTracking] = useState<Tracked[]>((data as TableView).tracking ?? []);
+  const lastStages = useRef<Map<string, number> | null>(null);
   const [pick, setPick] = useState<{ variantId: string | null; modifierIds: string[] }>({ variantId: null, modifierIds: [] });
-  const [sheet, setSheet] = useState<null | "cart" | "account" | "pay" | "review" | "done">(null);
+  const [sheet, setSheet] = useState<null | "cart" | "account" | "pay" | "review" | "done" | "orders">(null);
   const [busy, setBusy] = useState(false);
   const [customer, setCustomer] = useState({ channel: "delivery", customerName: "", customerPhone: "", address: "", notes: "" });
   const [doneNumber, setDoneNumber] = useState<number | null>(null);
   const [review, setReview] = useState({ rating: 0, comment: "" });
   const [cardId, setCardId] = useState("");
   const byId = useMemo(() => new Map(menu.products.map((p) => [p.id, p])), [menu.products]);
+  // El pedido más reciente que aún no llega a la mesa (se muestra en la barra de abajo)
+  const active = mode === "table" ? [...tracking].reverse().find((o) => o.stage >= 0 && o.stage < 4) : undefined;
   const lines: { productId: string; variantId: string | null; modifierIds: string[]; qty: number }[] = mode === "table" ? shared.filter((l) => byId.has(l.productId)) : cart;
   const total = lines.reduce((a, l) => a + lineUnit(byId.get(l.productId)!, l) * l.qty, 0);
   const count = lines.reduce((a, l) => a + l.qty, 0);
@@ -171,6 +217,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
       const o = await request<{ number: number }>(`${api}/cart/send`, "POST", { idempotencyKey: sendKey.current });
       sendKey.current = "";
       setShared([]); setDoneNumber(o.number); setSheet("done");
+      request<{ cart: SharedLine[]; tracking: Tracked[] }>(`${api}/live`).then((r) => setTracking(r.tracking)).catch(() => undefined);
     } catch (e) {
       request<SharedLine[]>(`${api}/cart`).then(setShared).catch(() => undefined);
       throw e;
@@ -190,9 +237,28 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   // La vista completa trae el carrito; entre una y otra se consulta solo el carrito cada 4 s (si la pantalla está visible)
   const tableCart = (data as TableView).cart;
   useEffect(() => { if (tableCart) setShared(tableCart); }, [tableCart]);
+  const tableTracking = (data as TableView).tracking;
+  useEffect(() => { if (tableTracking) setTracking(tableTracking); }, [tableTracking]);
+  // Aviso cuando un pedido avanza (sobre todo cuando ya está listo)
+  useEffect(() => {
+    const now = new Map(tracking.map((o) => [o.id, o.stage]));
+    const before = lastStages.current;
+    lastStages.current = now;
+    if (!before) return;
+    for (const o of tracking) {
+      const prev = before.get(o.id);
+      if (prev === undefined || o.stage <= prev) continue;
+      if (o.stage === 3) { toast(`¡Tu pedido #${o.number} está listo!`, "success"); navigator.vibrate?.(200); }
+      else if (o.stage > 0) toast(`Pedido #${o.number}: ${STAGES[o.stage]}`, "success");
+    }
+    for (const o of tracking) if (o.stage < 0 && before.has(o.id) && before.get(o.id)! >= 0) toast(`El pedido #${o.number} se canceló`, "error");
+  }, [tracking]);
   useEffect(() => {
     if (mode !== "table") return;
-    const tick = () => { if (document.visibilityState === "visible") request<SharedLine[]>(`${api}/cart`).then(setShared).catch(() => undefined); };
+    const tick = () => {
+      if (document.visibilityState !== "visible") return;
+      request<{ cart: SharedLine[]; tracking: Tracked[] }>(`${api}/live`).then((r) => { setShared(r.cart); setTracking(r.tracking); }).catch(() => undefined);
+    };
     const t = setInterval(tick, 4000);
     document.addEventListener("visibilitychange", tick);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", tick); };
@@ -285,11 +351,20 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
         </div>
       </div>
 
-      {count > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-20 p-4">
+      {(count > 0 || active) && (
+        <div className="fixed inset-x-0 bottom-0 z-20 space-y-2 p-4">
+          {active && (
+            <button onClick={() => setSheet("orders")} className="mx-auto flex w-full max-w-md items-center gap-3 rounded-2xl bg-white px-4 py-3 text-left text-sm text-ink shadow-xl ring-1 ring-black/5">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full text-white" style={{ background: brand.primaryColor }}><ChefHat size={18} /></span>
+              <span className="min-w-0 flex-1"><b>Pedido #{active.number} · {STAGES[active.stage]}</b><span className="block truncate text-xs text-muted">{STAGE_HINT[active.stage]}</span></span>
+              <span className="text-xs font-semibold" style={{ color: brand.primaryColor }}>Ver</span>
+            </button>
+          )}
+          {count > 0 && (
           <button onClick={() => setSheet("cart")} className="mx-auto flex w-full max-w-md items-center justify-between rounded-2xl px-5 py-4 font-semibold text-white shadow-xl" style={{ background: brand.primaryColor }}>
             <span className="flex items-center gap-2"><ShoppingBag size={18} /> {tv ? "Pedido de la mesa" : "Ver pedido"} ({count})</span><span>{cur(total)}</span>
           </button>
+          )}
         </div>
       )}
 
@@ -394,9 +469,27 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
 
       {sheet === "done" && (
         <Sheet title="¡Pedido recibido!" onClose={() => setSheet(null)}>
-          <p className="mb-4">Tu pedido <b>#{doneNumber}</b> ya está en la cocina.</p>
+          <p className="mb-4">Tu pedido <b>#{doneNumber}</b> {tv ? "ya llegó al restaurante." : "ya está en la cocina."}</p>
           {mode === "delivery" && data.paymentMethods.length > 0 && <><p className="label">Cómo pagar</p><div className="space-y-2">{data.paymentMethods.map((m, i) => <PaymentDetails key={i} m={m} />)}</div></>}
-          <button className="btn btn-primary mt-4 w-full" onClick={() => setSheet(tv ? "account" : null)}>{tv ? "Ver mi cuenta" : "Listo"}</button>
+          {tv && <p className="-mt-2 mb-2 text-sm text-muted">Aquí mismo ves en vivo cómo avanza.</p>}
+          <button className="btn btn-primary mt-4 w-full" onClick={() => setSheet(tv ? "orders" : null)}>{tv ? "Seguir mi pedido" : "Listo"}</button>
+        </Sheet>
+      )}
+
+      {sheet === "orders" && tv && (
+        <Sheet title="Pedidos de la mesa" onClose={() => setSheet(null)}>
+          {!tracking.length ? <p className="text-sm text-muted">Aún no hay pedidos. Lo que envíes a la cocina aparece aquí y avanza en vivo.</p> : (
+            <ul className="space-y-3">{[...tracking].reverse().map((o) => (
+              <li key={o.id} className="rounded-2xl bg-soft p-3">
+                <p className="mb-3 flex justify-between text-sm"><b>Pedido #{o.number}</b><span className="text-muted">{hhmm(o.times.sent)}</span></p>
+                <Timeline o={o} color={brand.primaryColor} />
+                <ul className="mt-3 space-y-0.5 border-t border-line pt-2 text-sm">{o.items.map((i, k) => (
+                  <li key={k}>{i.qty}× {i.name}{i.variantName ? ` (${i.variantName})` : ""}{i.dinerName ? <span className="text-xs text-muted"> · {i.dinerName}</span> : null}</li>
+                ))}</ul>
+              </li>
+            ))}</ul>
+          )}
+          <button className="btn btn-ghost mt-4 w-full" onClick={() => setSheet("account")}>Ver mi cuenta</button>
         </Sheet>
       )}
 

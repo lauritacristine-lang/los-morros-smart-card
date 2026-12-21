@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   branches, diningTables, menuCategories, orderItems, orders, organizations, paymentMethods, productModifiers, products,
   productVariants, qrCodes, reviews, waiterCalls, type DB,
@@ -101,19 +101,20 @@ async function brandFor(ctx: TenantContext) {
 export async function publicTable(db: DB, token: string) {
   const { ctx, table, qr } = await byToken(db, token);
   await db.update(qrCodes).set({ scans: sql`${qrCodes.scans} + 1` }).where(eq(qrCodes.id, qr.id));
-  const [menu, brand, methods, account, trivia, reviewable, cart] = await Promise.all([
+  const [menu, brand, methods, account, trivia, reviewable, cart, tracking] = await Promise.all([
     publicMenu(ctx), brandFor(ctx),
     db.select().from(paymentMethods).where(and(inBranch(ctx, paymentMethods), eq(paymentMethods.enabled, true))).orderBy(asc(paymentMethods.sort)),
     tableAccount(ctx, table.id),
     ctx.modules.includes("trivia") ? publicGame(ctx) : Promise.resolve(null),
     reviewableProducts(ctx, table.id),
     tableCart.getCart(db, table),
+    tableTracking(ctx, table.id),
   ]);
   const settings = await getBranchSettings(ctx);
   const tableClosed = settings.qrRequiresOpenTable && table.status === "free";
   return {
     table: { number: table.number, status: table.status, closed: tableClosed },
-    brand, menu, account, trivia, reviewableProductIds: reviewable, cart,
+    brand, menu, account, trivia, reviewableProductIds: reviewable, cart, tracking,
     paymentMethods: methods.map(({ kind, label, details, url, imageUrl }) => ({ kind, label, details, url, imageUrl })),
     canOrder: ctx.modules.includes("orders") && brand.isOpen && !tableClosed,
     loyalty: ctx.modules.includes("loyalty") ? { orgSlug: ctx.organizationSlug } : null,
@@ -129,6 +130,38 @@ async function tableAccount(ctx: TenantContext, tableId: string) {
     total: open.reduce((a, o) => a + Number(o.total), 0),
     payStatus: open.some((o) => o.payStatus === "claimed") ? "claimed" : "unpaid",
   };
+}
+
+/** Etapas que ve el comensal: 0 Enviado · 1 Aceptado · 2 Preparando · 3 Listo · 4 Entregado (-1 cancelado). */
+export function orderStage(o: { status: string; startedAt: Date | null }) {
+  if (o.status === "cancelled") return -1;
+  if (o.status === "new") return 0;
+  if (o.status === "in_kitchen") return o.startedAt ? 2 : 1;
+  if (o.status === "ready" || o.status === "on_the_way") return 3;
+  return 4;
+}
+
+/** Pedidos de la mesa con su etapa, para la línea de tiempo en vivo.
+ *  Entran los de las últimas 12 h que siguen abiertos o sin pagar; los cancelados se muestran 30 min. */
+async function tableTracking(ctx: TenantContext, tableId: string) {
+  const rows = await ctx.db.select().from(orders)
+    .where(and(eq(orders.tableId, tableId), gt(orders.createdAt, sql`now() - interval '12 hours'`))).orderBy(asc(orders.createdAt));
+  const cancelLimit = Date.now() - 30 * 60_000;
+  const list = rows.filter((o) => o.status === "cancelled" ? o.createdAt.getTime() > cancelLimit && o.payStatus !== "paid" : !(o.payStatus === "paid" && (o.status === "served" || o.status === "delivered")));
+  if (!list.length) return [];
+  const items = await ctx.db.select().from(orderItems).where(inArray(orderItems.orderId, list.map((o) => o.id)));
+  return list.map((o) => ({
+    id: o.id, number: o.number, stage: orderStage(o),
+    times: { sent: o.createdAt, accepted: o.acceptedAt, preparing: o.startedAt, ready: o.readyAt },
+    items: items.filter((i) => i.orderId === o.id).map(({ name, qty, variantName, dinerName }) => ({ name, qty, variantName, dinerName })),
+  }));
+}
+
+/** Lo que cada celular de la mesa consulta cada pocos segundos: pedido compartido y avance de los pedidos. */
+export async function publicLive(db: DB, token: string) {
+  const { ctx, table } = await byToken(db, token);
+  const [cart, tracking] = await Promise.all([tableCart.getCart(db, table), tableTracking(ctx, table.id)]);
+  return { cart, tracking };
 }
 
 export async function publicCreateOrder(db: DB, token: string, input: Record<string, unknown>) {

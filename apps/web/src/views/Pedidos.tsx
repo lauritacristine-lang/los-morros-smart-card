@@ -19,11 +19,18 @@ export default function Pedidos() {
   const count = (fn: (o: Order) => boolean) => (all ?? []).filter(fn).length;
   const isActive = (o: Order) => ["new", "in_kitchen", "ready"].includes(o.status);
   const list = (all ?? []).filter((o) => f === "all" || (f === "active" ? isActive(o) : f === "served" ? o.status === "served" : o.status === "cancelled"));
-  const col = (status: string) => list.filter((o) => o.status === status);
+  const COLS: [string, string, string, (o: Order) => boolean][] = [
+    ["new", "Recibidos", "#F04438", (o) => o.status === "new"],
+    ["sent", "En preparación", "#2E90FA", (o) => o.status === "in_kitchen" && !o.startedAt],
+    ["cooking", "En cocina", "#F79009", (o) => o.status === "in_kitchen" && !!o.startedAt],
+    ["ready", "Listos para servir", "#7A5AF8", (o) => o.status === "ready"],
+    ["served", "Servidos", "#12B76A", (o) => o.status === "served"],
+    ["cancelled", "Cancelados", "#98A2B3", (o) => o.status === "cancelled"],
+  ];
 
   return (
     <>
-      <HowItWorks id="pedidos" title="Pedidos" intro="Cada pedido que hacen tus clientes desde el QR de la mesa llega aquí solo, sin recargar." steps={["Revisa el pedido nuevo y acéptalo.", "La cocina lo prepara y lo marca listo.", "El mesero lo lleva y lo marca entregado."]} />
+      <HowItWorks id="pedidos" title="Pedidos" intro="Cada pedido que hacen tus clientes desde el QR de la mesa llega aquí solo, sin recargar." steps={["Revisa el pedido en Recibidos y toca Enviar a cocina.", "La cocina lo marca En cocina y luego Listo.", "El mesero lo lleva y lo marca entregado."]} />
       <PageHeader icon={ClipboardList} title="Pedidos" subtitle="Gestiona los pedidos en tiempo real" />
       <Tabs value={f} onChange={setF} options={[
         { value: "all", label: `Todos (${all?.length ?? 0})` },
@@ -41,13 +48,10 @@ export default function Pedidos() {
       )}
       {!all ? <Loading /> : (
         <div className="flex gap-4 overflow-x-auto pb-2">
-          {[["new", "Recibidos"], ["in_kitchen", "En cocina"], ["ready", "Listos"], ["served", "Servidos"], ...(f === "cancelled" || f === "all" ? [["cancelled", "Cancelados"]] : [])]
-            .filter(([s]) => f !== "cancelled" || s === "cancelled")
-            .map(([s, label]) => (
-              <Column key={s} title={label} count={col(s).length}>
-                {col(s).map((o) => <OrderCard key={o.id} o={o} currency={cur} />)}
-              </Column>
-            ))}
+          {COLS.filter(([k]) => (f === "cancelled" ? k === "cancelled" : k !== "cancelled" || f === "all")).map(([k, label, tone, fn]) => {
+            const os = list.filter(fn);
+            return <Column key={k} title={label} count={os.length} tone={tone}>{os.map((o) => <OrderCard key={o.id} o={o} currency={cur} />)}</Column>;
+          })}
         </div>
       )}
     </>

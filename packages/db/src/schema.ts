@@ -402,6 +402,8 @@ export const orders = pgTable(
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: created(),
     acceptedAt: ts("accepted_at"),
+    /** La cocina empezó a prepararlo (etapa "Preparando" que ve el comensal). */
+    startedAt: ts("started_at"),
     readyAt: ts("ready_at"),
     closedAt: ts("closed_at"),
     idempotencyKey: text("idempotency_key"),

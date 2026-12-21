@@ -142,4 +142,17 @@ describe("pedido compartido de la mesa", () => {
     expect(t.stage).toBe(3);
     expect(t.times.preparing).toBeTruthy();
   });
+
+  it("la cocina solo ve lo que el encargado envió desde Pedidos, ordenado por cuándo entró", async () => {
+    const table = A.tables[4];
+    const token = await tokenOf(table.id);
+    await publicSvc.publicCartAdd(db, token, { productId: A.products[0].id });
+    const order = await publicSvc.publicCartSend(db, token, { idempotencyKey: "cocina-0001" });
+    const inBoard = async () => (await ordersSvc.kitchenBoard(ctxA)).tickets.find((t) => t.id === order.id);
+    expect(await inBoard()).toBeUndefined(); // sigue en Recibidos
+    await ordersSvc.transitionOrder(ctxA, order.id, { to: "in_kitchen" });
+    const t = await inBoard();
+    expect(t?.startedAt).toBeNull(); // Por preparar
+    expect((await ordersSvc.kitchenBoard(ctxA)).stats.oldestSince).toBeTruthy();
+  });
 });

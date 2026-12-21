@@ -163,7 +163,7 @@ export function Column({ title, count, children, tone }: { title: string; count:
   return (
     <div className="flex min-w-[260px] flex-1 flex-col rounded-[var(--r-panel)] bg-soft/70 p-3">
       <div className="mb-3 flex items-center justify-between px-1">
-        <p className="text-sm font-semibold">{title}</p>
+        <p className="flex items-center gap-2 text-sm font-semibold">{tone && <span className="size-2 rounded-full" style={{ background: tone }} />}{title}</p>
         <span className="chip bg-surface" style={tone ? { color: tone } : undefined}>{count}</span>
       </div>
       <div className="flex flex-col gap-3">{count ? children : <p className="py-6 text-center text-sm text-muted">Nada por aquí</p>}</div>

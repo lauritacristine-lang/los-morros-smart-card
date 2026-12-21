@@ -23,6 +23,7 @@ async function handle(req: NextRequest, { params }: Ctx) {
       case "POST bill": return ok(await publicSvc.publicCallWaiter(d, token, "bill"));
       case "POST paid": return ok(await publicSvc.publicClaimPaid(d, token, body));
       case "POST reviews": return ok(await publicSvc.publicReview(d, token, body), 201);
+      case "POST product-reviews": return ok(await publicSvc.publicProductReview(d, token, body), 201);
       case "POST loyalty": return ok(await loyalty.publicLinkTable(d, token, body));
       case "GET trivia": return ok(await publicSvc.publicTrivia(d, token));
       case "POST trivia": return ok(await publicSvc.publicTrivia(d, token, body ?? {}));

@@ -8,6 +8,8 @@ export type MenuOption = { id: string; name: string; priceDelta: number };
 export type MenuProduct = {
   id: string; categoryId: string | null; name: string; description: string | null; price: number; compareAtPrice?: number | null;
   isAvailable: boolean; photoUrl: string | null; spicyLevel?: number; tags?: string[]; variants: MenuOption[]; modifiers: MenuOption[];
+  videoUrl?: string | null; ingredients?: string[]; allergens?: string[];
+  rating?: { avg: number; count: number; recent: { authorName: string | null; rating: number; comment: string; createdAt: string }[] } | null;
 };
 export type MenuCategory = { id: string; name: string };
 export type CartLine = { key: string; productId: string; qty: number; variantId: string | null; modifierIds: string[]; notes: string };

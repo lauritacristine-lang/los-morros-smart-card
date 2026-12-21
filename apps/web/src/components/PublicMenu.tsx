@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { Bell, Copy, Minus, Plus, Receipt, ShoppingBag, Star, Trophy, X } from "lucide-react";
+import { Bell, Copy, Minus, Play, Plus, Receipt, ShoppingBag, Star, Trophy, X } from "lucide-react";
 import { request } from "@/lib/client";
 import { money } from "@/lib/format";
-import { ORDER_STATUS } from "@/i18n/es";
+import { ALLERGEN, ORDER_STATUS } from "@/i18n/es";
 import { THEMES } from "./BrandForm";
 import { lineUnit, type CartLine, type MenuProduct } from "./OrderBuilder";
 import { toast } from "./ui/toast";
@@ -16,8 +16,32 @@ export type TableView = {
   menu: { categories: { id: string; name: string }[]; products: MenuProduct[]; topProductIds: string[] };
   trivia: { id: string; prizePoints: number; questions: { id: string; question: string; options: string[] }[] } | null;
   loyalty: { orgSlug: string } | null;
+  reviewableProductIds?: string[];
 };
 export type DeliveryView = { brand: Brand; menu: TableView["menu"]; paymentMethods: PM[]; delivery: { fee: number; hours: string | null; zones: string | null } };
+
+function Stars({ value, size = 12 }: { value: number; size?: number }) {
+  return <span className="inline-flex items-center gap-0.5 text-amber-500">{[1, 2, 3, 4, 5].map((n) => <Star key={n} size={size} className={n <= Math.round(value) ? "fill-current" : "opacity-30"} />)}</span>;
+}
+
+/** Calificar un plato desde la mesa: solo aparece para platos que esa mesa pidió. */
+function RateProduct({ api, productId, onDone }: { api: string; productId: string; onDone: () => void }) {
+  const [f, setF] = useState({ rating: 0, authorName: "", comment: "" });
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="mt-4 rounded-2xl bg-soft p-3">
+      <p className="mb-2 text-sm font-semibold">¿Qué tal estuvo? Califica este plato</p>
+      <div className="mb-2 flex gap-1.5">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" aria-label={`${n} estrellas`} onClick={() => setF({ ...f, rating: n })}><Star size={28} className={n <= f.rating ? "fill-amber-400 text-amber-400" : "text-line-strong"} /></button>)}</div>
+      <input className="input mb-2 h-10" placeholder="Tu nombre" maxLength={40} value={f.authorName} onChange={(e) => setF({ ...f, authorName: e.target.value })} />
+      <textarea className="input mb-2" placeholder="Cuéntales a otros comensales (opcional)" maxLength={400} value={f.comment} onChange={(e) => setF({ ...f, comment: e.target.value })} />
+      <button className="btn btn-primary w-full" disabled={!f.rating || !f.authorName.trim() || busy} onClick={async () => {
+        setBusy(true);
+        try { await request(`${api}/product-reviews`, "POST", { productId, ...f }); toast("¡Gracias! Tu reseña ya aparece en la carta", "success"); onDone(); }
+        catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); } finally { setBusy(false); }
+      }}>Publicar reseña</button>
+    </div>
+  );
+}
 
 const PAY_FROM_KIND: Record<string, string> = { cash_table: "cash", cash_register: "cash", transfer: "transfer", wallet: "wallet", link: "link" };
 
@@ -85,6 +109,8 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const [cat, setCat] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [picking, setPicking] = useState<MenuProduct | null>(null);
+  const [detail, setDetail] = useState<MenuProduct | null>(null);
+  const [rated, setRated] = useState<string[]>([]);
   const [pick, setPick] = useState<{ variantId: string | null; modifierIds: string[] }>({ variantId: null, modifierIds: [] });
   const [sheet, setSheet] = useState<null | "cart" | "account" | "pay" | "review" | "done">(null);
   const [busy, setBusy] = useState(false);
@@ -122,16 +148,20 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   });
 
   const Product = ({ p }: { p: MenuProduct }) => (
-    <button onClick={() => tap(p)} disabled={!p.isAvailable} className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left disabled:opacity-50" style={{ background: "rgba(127,127,127,.08)" }}>
+    <div role="button" tabIndex={0} onClick={() => setDetail(p)} onKeyDown={(e) => e.key === "Enter" && setDetail(p)} className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl p-2.5 text-left ${p.isAvailable ? "" : "opacity-50"}`} style={{ background: "rgba(127,127,127,.08)" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {p.photoUrl ? <img src={p.photoUrl} alt="" className={`size-20 shrink-0 object-cover ${brand.theme === "plato" ? "rounded-full" : "rounded-xl"}`} /> : null}
       <span className="min-w-0 flex-1">
         <span className="block font-semibold leading-tight">{p.name} {p.spicyLevel ? "🌶".repeat(p.spicyLevel) : ""}</span>
+        {(p.rating || p.videoUrl) && <span className="mt-0.5 flex items-center gap-2 text-xs opacity-80">
+          {p.rating && <span className="inline-flex items-center gap-1"><Star size={12} className="fill-amber-400 text-amber-400" /> {p.rating.avg.toFixed(1)} ({p.rating.count})</span>}
+          {p.videoUrl && <span className="inline-flex items-center gap-0.5"><Play size={11} className="fill-current" /> Video</span>}
+        </span>}
         {p.description && <span className="mt-0.5 line-clamp-2 block text-xs opacity-70">{p.description}</span>}
         <span className="mt-1 block text-sm font-semibold">{p.isAvailable ? cur(p.price) : "Agotado"} {p.compareAtPrice ? <s className="ml-1 text-xs opacity-50">{cur(p.compareAtPrice)}</s> : null}</span>
       </span>
-      {p.isAvailable && canOrder && <span className="grid size-8 shrink-0 place-items-center rounded-full text-white" style={{ background: brand.primaryColor }}><Plus size={16} /></span>}
-    </button>
+      {p.isAvailable && canOrder && <button type="button" aria-label={`Agregar ${p.name}`} onClick={(e) => { e.stopPropagation(); tap(p); }} className="grid size-8 shrink-0 place-items-center rounded-full text-white" style={{ background: brand.primaryColor }}><Plus size={16} /></button>}
+    </div>
   );
 
   return (
@@ -174,6 +204,35 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
             <span className="flex items-center gap-2"><ShoppingBag size={18} /> Ver pedido ({cart.reduce((a, l) => a + l.qty, 0)})</span><span>{cur(total)}</span>
           </button>
         </div>
+      )}
+
+      {detail && (
+        <Sheet title={detail.name} onClose={() => setDetail(null)}>
+          {detail.videoUrl ? (
+            <video src={detail.videoUrl} poster={detail.photoUrl ?? undefined} className="mb-3 max-h-[55vh] w-full rounded-2xl bg-black object-contain" autoPlay muted loop playsInline controls />
+          ) : detail.photoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={detail.photoUrl} alt="" className="mb-3 max-h-[45vh] w-full rounded-2xl object-cover" />
+          ) : null}
+          <p className="text-lg font-semibold">{detail.isAvailable ? cur(detail.price) : "Agotado"} {detail.compareAtPrice ? <s className="ml-1 text-sm text-muted">{cur(detail.compareAtPrice)}</s> : null} {detail.spicyLevel ? "🌶".repeat(detail.spicyLevel) : ""}</p>
+          {detail.rating && <p className="mt-1 flex items-center gap-2 text-sm"><Stars value={detail.rating.avg} size={14} /> <span className="font-medium">{detail.rating.avg.toFixed(1)}</span> <span className="text-muted">· {detail.rating.count} {detail.rating.count === 1 ? "reseña" : "reseñas"}</span></p>}
+          {detail.description && <p className="mt-2 text-sm text-muted">{detail.description}</p>}
+          {!!detail.ingredients?.length && <><p className="label mt-4">Ingredientes</p><div className="flex flex-wrap gap-1.5">{detail.ingredients.map((i) => <span key={i} className="chip bg-soft py-1">{i}</span>)}</div></>}
+          {!!detail.allergens?.length && <p className="mt-3 text-xs text-muted">Contiene: {detail.allergens.map((a) => ALLERGEN[a] ?? a).join(", ")}</p>}
+          {detail.isAvailable && canOrder && <button className="btn btn-primary mt-4 w-full" onClick={() => { const p = detail; setDetail(null); tap(p); }}><Plus size={16} /> Agregar · {cur(detail.price)}</button>}
+          {tv?.reviewableProductIds?.includes(detail.id) && !rated.includes(detail.id) && <RateProduct api={api} productId={detail.id} onDone={() => { setRated([...rated, detail.id]); setDetail(null); reload(); }} />}
+          {!!detail.rating?.recent.length && (
+            <div className="mt-4">
+              <p className="label">Lo que dicen otros comensales</p>
+              <div className="space-y-2">{detail.rating.recent.map((r, i) => (
+                <div key={i} className="rounded-2xl bg-soft p-3 text-sm">
+                  <p className="flex items-center justify-between gap-2 font-medium"><span>{r.authorName ?? "Comensal"}</span><Stars value={r.rating} /></p>
+                  <p className="mt-0.5 text-muted">{r.comment}</p>
+                </div>
+              ))}</div>
+            </div>
+          )}
+        </Sheet>
       )}
 
       {picking && (
@@ -249,6 +308,16 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
                   <a href={`/c/${tv.loyalty.orgSlug}`} target="_blank" rel="noreferrer" className="mt-2 block text-xs underline">¿No tienes tarjeta? Créala gratis</a>
                 </div>
               )}
+              {(() => {
+                const toRate = (tv.reviewableProductIds ?? []).filter((id) => !rated.includes(id)).map((id) => byId.get(id)).filter((p): p is MenuProduct => !!p);
+                return toRate.length ? (
+                  <div className="mt-4 rounded-2xl bg-soft p-3">
+                    <p className="text-sm font-semibold">Califica tus platos</p>
+                    <p className="mb-2 text-xs text-muted">Tu reseña ayuda a otros comensales a elegir.</p>
+                    <div className="flex flex-wrap gap-2">{toRate.map((p) => <button key={p.id} className="chip bg-white py-1.5" onClick={() => { setSheet(null); setDetail(p); }}><Star size={12} className="text-amber-500" /> {p.name}</button>)}</div>
+                  </div>
+                ) : null;
+              })()}
               <button className="mt-3 w-full text-sm text-muted underline" onClick={() => setSheet("review")}>Calificar el servicio</button>
             </>
           )}

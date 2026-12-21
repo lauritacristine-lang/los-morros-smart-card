@@ -1,11 +1,11 @@
-import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   branches, diningTables, menuCategories, orderItems, orders, organizations, paymentMethods, productModifiers, products,
   productVariants, qrCodes, reviews, waiterCalls, type DB,
 } from "@fro/db";
 import { AppError } from "../errors";
 import { emit, notify } from "../events";
-import { claimPaidIn, parse, reviewIn } from "../schemas";
+import { claimPaidIn, parse, productReviewIn, reviewIn } from "../schemas";
 import { effective, inMenu, overridesFor } from "../menu-scope";
 import { enabledModules, inBranch, type TenantContext } from "../tenant";
 import { refreshTableStatus } from "./floor";
@@ -45,16 +45,47 @@ async function publicMenu(ctx: TenantContext) {
     .innerJoin(orders, eq(orders.id, orderItems.orderId))
     .where(and(inBranch(ctx, orders), ne(orders.status, "cancelled"), sql`${orders.createdAt} > now() - interval '30 days'`))
     .groupBy(orderItems.productId).orderBy(sql`2 desc`).limit(4);
+  const rv = await productReviews(ctx, prods.map((p) => p.id));
   return {
     categories: cats.map(({ id, name, description }) => ({ id, name, description })),
     products: prods.map((p) => ({
       id: p.id, categoryId: p.categoryId, name: p.name, description: p.description, price: p.price, compareAtPrice: p.compareAtPrice,
-      spicyLevel: p.spicyLevel, isAvailable: p.isAvailable, photoUrl: p.photoUrl, allergens: p.allergens, tags: p.tags,
+      spicyLevel: p.spicyLevel, isAvailable: p.isAvailable, photoUrl: p.photoUrl, videoUrl: p.videoUrl, ingredients: p.ingredients,
+      allergens: p.allergens, tags: p.tags, rating: rv.get(p.id) ?? null,
       variants: vars.filter((v) => v.productId === p.id).map(({ id, name, priceDelta }) => ({ id, name, priceDelta })),
       modifiers: mods.filter((m) => m.productId === p.id).map(({ id, name, priceDelta }) => ({ id, name, priceDelta })),
     })),
     topProductIds: top.map((t) => t.productId).filter(Boolean) as string[],
   };
+}
+
+/** Calificación de cada plato (reseñas visibles) y las 5 más recientes con comentario. Solo con el módulo de reseñas. */
+async function productReviews(ctx: TenantContext, ids: string[]) {
+  const out = new Map<string, { avg: number; count: number; recent: { authorName: string | null; rating: number; comment: string; createdAt: Date }[] }>();
+  if (!ids.length || !ctx.modules.includes("reviews")) return out;
+  const visible = and(eq(reviews.organizationId, ctx.organizationId), inArray(reviews.productId, ids), eq(reviews.hidden, false));
+  const [agg, recent] = await Promise.all([
+    ctx.db.select({ productId: reviews.productId, avg: sql<number>`round(avg(${reviews.rating})::numeric, 1)::float`, count: sql<number>`count(*)::int` })
+      .from(reviews).where(visible).groupBy(reviews.productId),
+    ctx.db.select({ productId: reviews.productId, authorName: reviews.authorName, rating: reviews.rating, comment: reviews.comment, createdAt: reviews.createdAt })
+      .from(reviews).where(and(visible, sql`${reviews.comment} is not null`)).orderBy(desc(reviews.createdAt)).limit(300),
+  ]);
+  for (const a of agg) if (a.productId) out.set(a.productId, { avg: Number(a.avg), count: a.count, recent: [] });
+  for (const r of recent) {
+    const o = r.productId ? out.get(r.productId) : null;
+    if (o && o.recent.length < 5) o.recent.push({ authorName: r.authorName, rating: r.rating, comment: r.comment!, createdAt: r.createdAt });
+  }
+  return out;
+}
+
+/** Platos que esta mesa pidió en las últimas 12 horas: solo esos se pueden calificar desde su QR. */
+const REVIEW_WINDOW = sql`now() - interval '12 hours'`;
+async function reviewableProducts(ctx: TenantContext, tableId: string) {
+  if (!ctx.modules.includes("reviews")) return [];
+  const rows = await ctx.db.selectDistinct({ productId: orderItems.productId }).from(orderItems)
+    .innerJoin(orders, eq(orders.id, orderItems.orderId))
+    .where(and(eq(orders.tableId, tableId), ne(orders.status, "cancelled"), sql`${orders.createdAt} > ${REVIEW_WINDOW}`));
+  return rows.map((r) => r.productId).filter(Boolean) as string[];
 }
 
 async function brandFor(ctx: TenantContext) {
@@ -69,17 +100,18 @@ async function brandFor(ctx: TenantContext) {
 export async function publicTable(db: DB, token: string) {
   const { ctx, table, qr } = await byToken(db, token);
   await db.update(qrCodes).set({ scans: sql`${qrCodes.scans} + 1` }).where(eq(qrCodes.id, qr.id));
-  const [menu, brand, methods, account, trivia] = await Promise.all([
+  const [menu, brand, methods, account, trivia, reviewable] = await Promise.all([
     publicMenu(ctx), brandFor(ctx),
     db.select().from(paymentMethods).where(and(inBranch(ctx, paymentMethods), eq(paymentMethods.enabled, true))).orderBy(asc(paymentMethods.sort)),
     tableAccount(ctx, table.id),
     ctx.modules.includes("trivia") ? publicGame(ctx) : Promise.resolve(null),
+    reviewableProducts(ctx, table.id),
   ]);
   const settings = await getBranchSettings(ctx);
   const tableClosed = settings.qrRequiresOpenTable && table.status === "free";
   return {
     table: { number: table.number, status: table.status, closed: tableClosed },
-    brand, menu, account, trivia,
+    brand, menu, account, trivia, reviewableProductIds: reviewable,
     paymentMethods: methods.map(({ kind, label, details, url, imageUrl }) => ({ kind, label, details, url, imageUrl })),
     canOrder: ctx.modules.includes("orders") && brand.isOpen && !tableClosed,
     loyalty: ctx.modules.includes("loyalty") ? { orgSlug: ctx.organizationSlug } : null,
@@ -138,6 +170,23 @@ export async function publicReview(db: DB, token: string, input: unknown) {
   const s = await getBranchSettings(ctx);
   // 4★ o más: se invita a dejarla en Google. 3★ o menos: solo la ve el restaurante.
   return { ok: true, googleReviewUrl: data.rating >= 4 ? s.googleReviewUrl : null };
+}
+
+/** Reseña de un plato desde el QR de la mesa: solo de platos que esa mesa pidió y una por plato cada 12 horas. */
+export async function publicProductReview(db: DB, token: string, input: unknown) {
+  const { ctx, table } = await byToken(db, token);
+  if (!ctx.modules.includes("reviews")) throw new AppError("MODULE_DISABLED", "Las reseñas no están activas");
+  const data = parse(productReviewIn, input);
+  if (!(await reviewableProducts(ctx, table.id)).includes(data.productId))
+    throw new AppError("FORBIDDEN", "Solo puedes calificar platos que pediste en esta mesa");
+  const [dup] = await db.select({ id: reviews.id }).from(reviews)
+    .where(and(eq(reviews.tableId, table.id), eq(reviews.productId, data.productId), sql`${reviews.createdAt} > ${REVIEW_WINDOW}`));
+  if (dup) throw new AppError("CONFLICT", "Ya calificaste este plato");
+  await db.insert(reviews).values({
+    organizationId: ctx.organizationId, branchId: ctx.branchId, tableId: table.id, productId: data.productId,
+    authorName: data.authorName, rating: data.rating, comment: data.comment,
+  });
+  return { ok: true };
 }
 
 export async function publicTrivia(db: DB, token: string, input?: unknown) {

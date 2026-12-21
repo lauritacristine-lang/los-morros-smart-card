@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, max, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import {
   barTabs,
   diningTables, ingredients, menuCategories, orderItems, orders, orderStatusHistory, productModifiers, products,
@@ -174,7 +174,7 @@ export async function transitionOrder(ctx: TenantContext, id: string, input: unk
   const now = new Date();
   const patch: Partial<typeof orders.$inferInsert> = { status: to };
   if (to === "in_kitchen") patch.acceptedAt = now;
-  if (to === "ready") patch.readyAt = now;
+  if (to === "ready") { patch.readyAt = now; if (!o.startedAt) patch.startedAt = now; }
   if (to === "cancelled" || ((to === "served" || to === "delivered") && o.payStatus === "paid")) patch.closedAt = now;
 
   return ctx.db.transaction(async (tx) => {
@@ -193,6 +193,20 @@ export async function transitionOrder(ctx: TenantContext, id: string, input: unk
   });
 }
 
+/** La cocina empieza a preparar un pedido ya aceptado: el comensal lo ve pasar a "Preparando". */
+export async function startPreparing(ctx: TenantContext, id: string) {
+  requireModule(ctx, "orders");
+  assertCan(ctx, "orders:transition");
+  const [row] = await ctx.db.update(orders).set({ startedAt: new Date() })
+    .where(and(inBranch(ctx, orders), eq(orders.id, id), eq(orders.status, "in_kitchen"), isNull(orders.startedAt))).returning();
+  if (!row) {
+    const [o] = await ctx.db.select({ id: orders.id }).from(orders).where(and(inBranch(ctx, orders), eq(orders.id, id)));
+    if (!o) throw notFound("Pedido");
+    throw new AppError("CONFLICT", "El pedido cambió, recarga la pantalla");
+  }
+  return row;
+}
+
 export type OrderFilter = "all" | "active" | "served" | "cancelled" | "delivery";
 
 export async function listOrders(ctx: TenantContext, opts: { filter?: OrderFilter; sinceHours?: number; limit?: number } = {}) {
@@ -206,7 +220,7 @@ export async function listOrders(ctx: TenantContext, opts: { filter?: OrderFilte
     .orderBy(desc(orders.createdAt))
     .limit(opts.limit ?? 300);
   const ids = rows.map((r) => r.o.id);
-  const items = ids.length ? await ctx.db.select().from(orderItems).where(inArray(orderItems.orderId, ids)) : [];
+  const items = ids.length ? await withImages(ctx, await ctx.db.select().from(orderItems).where(inArray(orderItems.orderId, ids))) : [];
   let list = rows.map((r) => ({ ...r.o, tableNumber: r.tableNumber, items: items.filter((i) => i.orderId === r.o.id) }));
   const f = opts.filter ?? "all";
   if (f === "active") list = list.filter((o) => ["new", "in_kitchen", "ready", "on_the_way"].includes(o.status));
@@ -254,6 +268,15 @@ export async function orderStats(ctx: TenantContext) {
   };
 }
 
+/** Agrega la foto del plato a cada línea (para las tarjetas de Pedidos y Cocina). */
+async function withImages<T extends { productId: string | null }>(ctx: TenantContext, items: T[]) {
+  const pids = [...new Set(items.map((i) => i.productId).filter((x): x is string => !!x))];
+  if (!pids.length) return items.map((i) => ({ ...i, imageUrl: null as string | null }));
+  const imgs = await ctx.db.select({ id: products.id, imageUrl: products.photoUrl }).from(products).where(inArray(products.id, pids));
+  const m = new Map(imgs.map((x) => [x.id, x.imageUrl]));
+  return items.map((i) => ({ ...i, imageUrl: (i.productId && m.get(i.productId)) || null }));
+}
+
 export async function kitchenBoard(ctx: TenantContext, stationId?: string | null) {
   requireModule(ctx, "kitchen_display");
   assertCan(ctx, "kitchen:read");
@@ -262,10 +285,10 @@ export async function kitchenBoard(ctx: TenantContext, stationId?: string | null
     .select({ o: orders, tableNumber: diningTables.number })
     .from(orders)
     .leftJoin(diningTables, eq(diningTables.id, orders.tableId))
-    .where(and(inBranch(ctx, orders), inArray(orders.status, ["new", "in_kitchen", "ready"])))
-    .orderBy(asc(orders.createdAt));
+    .where(and(inBranch(ctx, orders), inArray(orders.status, ["in_kitchen", "ready"])))
+    .orderBy(asc(orders.acceptedAt), asc(orders.createdAt));
   const ids = active.map((a) => a.o.id);
-  const items = ids.length ? await ctx.db.select().from(orderItems).where(inArray(orderItems.orderId, ids)) : [];
+  const items = ids.length ? await withImages(ctx, await ctx.db.select().from(orderItems).where(inArray(orderItems.orderId, ids))) : [];
   const tickets = active
     .map((a) => ({ ...a.o, tableNumber: a.tableNumber, items: items.filter((i) => i.orderId === a.o.id && (!stationId || i.stationId === stationId)) }))
     .filter((t) => t.items.length);
@@ -281,7 +304,9 @@ export async function kitchenBoard(ctx: TenantContext, stationId?: string | null
       inKitchen: tickets.filter((t) => t.status === "in_kitchen").length,
       readyToday: doneToday.length,
       avgPrepMinutes: avg(doneToday.map((o) => minutes(o.acceptedAt, o.readyAt))),
-      oldestMinutes: pending.length ? Math.round((Date.now() - pending[0].createdAt.getTime()) / 60000) : null,
+      oldestMinutes: pending.length ? Math.round((Date.now() - (pending[0].acceptedAt ?? pending[0].createdAt).getTime()) / 60000) : null,
+      /** Desde cuándo espera la comanda más antigua (la pantalla lo muestra como reloj que corre). */
+      oldestSince: pending.length ? (pending[0].acceptedAt ?? pending[0].createdAt) : null,
       progressPct: total ? Math.round((doneToday.length / total) * 100) : 100,
     },
     settings: { soundRepeats: settings.kdsSoundRepeats, urgentMinutes: settings.kdsUrgentMinutes },

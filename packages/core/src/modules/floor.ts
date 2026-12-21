@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
-import { diningTables, orders, printers, qrCodes, stations, waiterCalls, zones, type Executor } from "@fro/db";
+import { diningTables, orders, printers, qrCodes, stations, tableCartItems, waiterCalls, zones, type Executor } from "@fro/db";
 import { scopedCrud } from "../crud";
 import { AppError, notFound } from "../errors";
 import { audit } from "../events";
@@ -96,6 +96,7 @@ export async function refreshTableStatus(tx: Executor, ctx: TenantContext, table
   await tx.update(diningTables)
     .set({ status, lastActivityAt: new Date(), ...(status === "free" ? { waiterCallAt: null } : {}) })
     .where(eq(diningTables.id, tableId));
+  if (status === "free") await clearTableCarts(tx, [tableId]);
   return status;
 }
 
@@ -110,6 +111,7 @@ export async function setTableStatus(ctx: TenantContext, id: string, input: unkn
   const [t] = await ctx.db.update(diningTables).set({ status, lastActivityAt: new Date(), ...(status === "free" ? { waiterCallAt: null } : {}) })
     .where(and(inBranch(ctx, diningTables), eq(diningTables.id, id))).returning();
   if (!t) throw notFound("Mesa");
+  if (status === "free") await clearTableCarts(ctx.db, [id]);
   await audit(ctx.db, ctx, "set_status", "table", id, { status });
   return t;
 }
@@ -156,6 +158,14 @@ export async function autoReleaseTables(ctx: TenantContext) {
     .where(and(inArray(orders.tableId, ids), ne(orders.payStatus, "paid"), ne(orders.status, "cancelled")));
   const debt = new Set(withDebt.map((d) => d.tableId));
   const free = ids.filter((id) => !debt.has(id));
-  if (free.length) await ctx.db.update(diningTables).set({ status: "free", waiterCallAt: null }).where(inArray(diningTables.id, free));
+  if (free.length) {
+    await ctx.db.update(diningTables).set({ status: "free", waiterCallAt: null }).where(inArray(diningTables.id, free));
+    await clearTableCarts(ctx.db, free);
+  }
   return free.length;
+}
+
+/** Mesa liberada: su pedido compartido sin enviar se descarta para que la siguiente mesa empiece limpia. */
+export async function clearTableCarts(tx: Executor, tableIds: string[]) {
+  if (tableIds.length) await tx.delete(tableCartItems).where(inArray(tableCartItems.tableId, tableIds));
 }

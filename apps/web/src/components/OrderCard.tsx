@@ -8,7 +8,7 @@ import { usePinPrompt } from "./ui/primitives";
 export type OrderItem = { id: string; name: string; qty: number; variantName: string | null; modifiers: string[]; notes: string | null; lineTotal: number; dinerName?: string | null };
 export type Order = {
   id: string; number: number; tableId: string | null; channel: string; status: string; payStatus: string; claimedMethod: string | null; tableNumber: number | null;
-  customerName: string | null; customerPhone: string | null; address: string | null; notes: string | null; total: number; createdAt: string; acceptedAt: string | null; items: OrderItem[];
+  customerName: string | null; customerPhone: string | null; address: string | null; notes: string | null; total: number; createdAt: string; acceptedAt: string | null; startedAt?: string | null; items: OrderItem[];
 };
 
 const NEXT: Record<string, { to: string; label: string }[]> = {

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, max, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import {
   barTabs,
   diningTables, ingredients, menuCategories, orderItems, orders, orderStatusHistory, productModifiers, products,
@@ -174,7 +174,7 @@ export async function transitionOrder(ctx: TenantContext, id: string, input: unk
   const now = new Date();
   const patch: Partial<typeof orders.$inferInsert> = { status: to };
   if (to === "in_kitchen") patch.acceptedAt = now;
-  if (to === "ready") patch.readyAt = now;
+  if (to === "ready") { patch.readyAt = now; if (!o.startedAt) patch.startedAt = now; }
   if (to === "cancelled" || ((to === "served" || to === "delivered") && o.payStatus === "paid")) patch.closedAt = now;
 
   return ctx.db.transaction(async (tx) => {
@@ -191,6 +191,20 @@ export async function transitionOrder(ctx: TenantContext, id: string, input: unk
     await emit(tx, ctx, "order.status_changed", { orderId: id, from: o.status, to });
     return row;
   });
+}
+
+/** La cocina empieza a preparar un pedido ya aceptado: el comensal lo ve pasar a "Preparando". */
+export async function startPreparing(ctx: TenantContext, id: string) {
+  requireModule(ctx, "orders");
+  assertCan(ctx, "orders:transition");
+  const [row] = await ctx.db.update(orders).set({ startedAt: new Date() })
+    .where(and(inBranch(ctx, orders), eq(orders.id, id), eq(orders.status, "in_kitchen"), isNull(orders.startedAt))).returning();
+  if (!row) {
+    const [o] = await ctx.db.select({ id: orders.id }).from(orders).where(and(inBranch(ctx, orders), eq(orders.id, id)));
+    if (!o) throw notFound("Pedido");
+    throw new AppError("CONFLICT", "El pedido cambió, recarga la pantalla");
+  }
+  return row;
 }
 
 export type OrderFilter = "all" | "active" | "served" | "cancelled" | "delivery";

@@ -103,6 +103,7 @@ export const tenantRoutes: Route<C>[] = [
   ["GET", "orders/stats", (c) => ordersSvc.orderStats(c)],
   ["POST", "orders", (c, r) => ordersSvc.createOrder(c, r.body)],
   ["GET", "orders/:id", (c, r) => ordersSvc.getOrder(c, r.params.id)],
+  ["POST", "orders/:id/start", (c, r) => ordersSvc.startPreparing(c, r.params.id)],
   ["POST", "orders/:id/transition", (c, r) => ordersSvc.transitionOrder(c, r.params.id, r.body)],
   ["GET", "kitchen", (c, r) => ordersSvc.kitchenBoard(c, r.query.get("station"))],
 

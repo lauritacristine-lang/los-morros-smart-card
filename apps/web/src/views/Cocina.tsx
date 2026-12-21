@@ -25,14 +25,17 @@ function beep(times: number) {
 }
 
 function Ticket({ o, urgent }: { o: Order; urgent: boolean }) {
-  const next = o.status === "new" ? { to: "in_kitchen", label: "En cocina" } : o.status === "in_kitchen" ? { to: "ready", label: "Listo" } : null;
-  const move = useAction<string>((to) => ["POST", `orders/${o.id}/transition`, { to }]);
+  // Aceptar → Empezar a preparar → Listo. Cada paso lo ve el comensal en su celular.
+  const next = o.status === "new" ? { to: "in_kitchen", label: "Aceptar" }
+    : o.status === "in_kitchen" && !o.startedAt ? { to: "start", label: "Empezar a preparar" }
+    : o.status === "in_kitchen" ? { to: "ready", label: "Listo" } : null;
+  const move = useAction<string>((to) => (to === "start" ? ["POST", `orders/${o.id}/start`, {}] : ["POST", `orders/${o.id}/transition`, { to }]));
   const mins = minutesSince(o.acceptedAt ?? o.createdAt);
   return (
     <article className={`card p-4 ${urgent ? "bg-rose-50 shadow-[0_0_0_2px_var(--danger)]" : ""}`}>
       <div className="mb-2 flex justify-between text-sm">
         <b>#{o.number} · {o.tableNumber ? `Mesa ${o.tableNumber}` : o.customerName ?? "Para llevar"}</b>
-        <span className={urgent ? "font-semibold text-danger" : "text-muted"}>{mins} min</span>
+        <span className={urgent ? "font-semibold text-danger" : "text-muted"}>{o.status === "in_kitchen" && <span className="mr-1.5 rounded-full bg-soft px-2 py-0.5 text-xs font-medium text-ink">{o.startedAt ? "Preparando" : "Aceptado"}</span>}{mins} min</span>
       </div>
       <ul className="space-y-1.5">
         {o.items.map((i) => (
@@ -71,7 +74,7 @@ export default function Cocina() {
 
   return (
     <div ref={boxRef} className="bg-bg">
-      <HowItWorks id="cocina" title="Cocina" intro="La pantalla de la cocina. Ponla en una tablet o un televisor y no se usan comandas de papel." steps={["Los pedidos nuevos entran en Por preparar.", "Toca En cocina cuando empiecen a prepararlo.", "Toca Listo y el mesero sabe que puede llevarlo."]} />
+      <HowItWorks id="cocina" title="Cocina" intro="La pantalla de la cocina. Ponla en una tablet o un televisor y no se usan comandas de papel." steps={["Los pedidos nuevos entran en Por preparar. Toca Aceptar.", "Toca Empezar a preparar cuando lo pongan al fuego.", "Toca Listo y el mesero sabe que puede llevarlo. El comensal ve cada paso en su celular."]} />
       {!sound && <button className="btn btn-primary mb-6 w-full pill" onClick={() => { setSound(true); beep(1); }}><Bell size={16} /> Toca aquí para activar el sonido de pedidos nuevos</button>}
       <PageHeader icon={ChefHat} title="Cocina (KDS)" subtitle={<span className="flex items-center gap-1.5"><span className="size-2 animate-pulse rounded-full bg-success" /> Comandas en tiempo real</span>}>
         {sound && <button className="btn btn-ghost btn-sm" onClick={() => setSound(false)}><BellOff size={14} /> Silenciar</button>}

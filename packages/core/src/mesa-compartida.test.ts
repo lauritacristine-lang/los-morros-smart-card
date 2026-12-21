@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { createDb, orderItems, qrCodes, type DB } from "@fro/db";
 import { migrate } from "../../db/src/migrate";
 import { seedOrganization } from "../../db/src/seed";
-import { AppError, floor, publicSvc, resolveTenant, settings, type TenantContext } from "./index";
+import { AppError, floor, ordersSvc, publicSvc, resolveTenant, settings, type TenantContext } from "./index";
 
 let db: DB;
 let A: Awaited<ReturnType<typeof seedOrganization>>;
@@ -103,5 +103,43 @@ describe("pedido compartido de la mesa", () => {
     const t3 = await tokenOf(A.tables[3].id);
     await publicSvc.publicCartUpdate(db, t3, item.id, { qty: 0 });
     expect(await publicSvc.publicCart(db, t1)).toHaveLength(1);
+  });
+
+  it("el comensal ve avanzar su pedido: Enviado → Aceptado → Preparando → Listo → Entregado", async () => {
+    const table = A.tables[4];
+    await floor.setTableStatus(ctxA, table.id, { status: "occupied" });
+    await settings.updateBranchSettings(ctxA, { autoAcceptOrders: false });
+    const token = await tokenOf(table.id);
+    await publicSvc.publicCartAdd(db, token, { productId: A.products[0].id, dinerName: "Eva" });
+    const order = await publicSvc.publicCartSend(db, token, { idempotencyKey: "seguimiento-001" });
+    const stage = async () => (await publicSvc.publicLive(db, token)).tracking.find((o) => o.id === order.id)?.stage;
+
+    expect(await stage()).toBe(0);
+    await ordersSvc.transitionOrder(ctxA, order.id, { to: "in_kitchen" });
+    expect(await stage()).toBe(1);
+    await ordersSvc.startPreparing(ctxA, order.id);
+    expect(await stage()).toBe(2);
+    await expectCode(ordersSvc.startPreparing(ctxA, order.id), "CONFLICT"); // no se empieza dos veces
+    await ordersSvc.transitionOrder(ctxA, order.id, { to: "ready" });
+    expect(await stage()).toBe(3);
+    await ordersSvc.transitionOrder(ctxA, order.id, { to: "served" });
+    expect(await stage()).toBe(4); // entregado pero sin pagar: sigue a la vista
+
+    const live = await publicSvc.publicLive(db, token);
+    const t = live.tracking.find((o) => o.id === order.id)!;
+    expect(t.items[0].dinerName).toBe("Eva");
+    expect(t.times.accepted && t.times.preparing && t.times.ready).toBeTruthy();
+  });
+
+  it("si la cocina marca Listo sin pasar por Preparando, la línea de tiempo no se salta pasos", async () => {
+    const table = A.tables[4];
+    const token = await tokenOf(table.id);
+    await publicSvc.publicCartAdd(db, token, { productId: A.products[0].id });
+    const order = await publicSvc.publicCartSend(db, token, { idempotencyKey: "seguimiento-002" });
+    await ordersSvc.transitionOrder(ctxA, order.id, { to: "in_kitchen" });
+    await ordersSvc.transitionOrder(ctxA, order.id, { to: "ready" });
+    const t = (await publicSvc.publicLive(db, token)).tracking.find((o) => o.id === order.id)!;
+    expect(t.stage).toBe(3);
+    expect(t.times.preparing).toBeTruthy();
   });
 });

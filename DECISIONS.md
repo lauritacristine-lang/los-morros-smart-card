@@ -60,3 +60,9 @@ El servidor (SiteGround, GitHub) puede correr en UTC. Si "hoy" se calcula con su
 - Favoritos por celular, guardados en el navegador: no piden cuenta ni datos.
 - "Pedir otra vez" usa lo que ya se pidió en la mesa durante la visita, con quién lo pidió.
 - El plato se abre a pantalla completa y se desliza entre los de la misma lista (su categoría, lo más pedido, favoritos o la búsqueda).
+
+## D32 — Estilo de carta "Los Morros"
+- Nuevo estilo `morros` en Ajustes → Marca: la misma estructura de la carta (barra de abajo, plato a pantalla completa, buscador), con la identidad del restaurante.
+- Paleta de sus archivos de marca (Perfil y Ancla): rojo #F12736, azul marino #07384C, crema #EAE3DD, blanco, amarillo #F5CC4D y vino #901430. Letras en color sólido, sin degradados.
+- Tipografía: RavenHell para nombres de platos y botones; Cormorant (libre, OFL) para títulos de sección, descripciones y precios. Precios enteros sin centavos, con línea de puntos, como en el menú impreso.
+- RavenHell es una fuente comercial y el repositorio es público: no se sube a Git. Cada restaurante sube su tipografía en Ajustes → Marca ("Subir tipografía", visible con el estilo Los Morros); se guarda en el servidor como las fotos (TTF, OTF, WOFF o WOFF2, máx. 2 MB, validada por sus bytes) y la carta la carga como letra de cartel. Sin tipografía subida se usa una letra de respaldo.

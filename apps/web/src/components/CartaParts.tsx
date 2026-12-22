@@ -46,19 +46,19 @@ const TABS: { key: NavTab; label: string; icon: typeof Home }[] = [
   { key: "account", label: "Cuenta", icon: Receipt },
 ];
 
-export function BottomNav({ active, color, badges, onTab }: { active: NavTab; color: string; badges: Partial<Record<NavTab, boolean>>; onTab: (t: NavTab) => void }) {
+export function BottomNav({ active, color, badges, onTab, dark = false }: { active: NavTab; color: string; badges: Partial<Record<NavTab, boolean>>; onTab: (t: NavTab) => void; dark?: boolean }) {
   return (
     <nav aria-label="Navegación de la carta" className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
-      <div className="mx-auto flex max-w-md justify-between rounded-3xl bg-white/95 p-1.5 text-ink shadow-xl ring-1 ring-black/5 backdrop-blur">
+      <div className={`mx-auto flex max-w-md justify-between rounded-3xl p-1.5 shadow-xl backdrop-blur ${dark ? "bg-[#07384c]/95 text-[#eae3dd] ring-1 ring-white/10" : "bg-white/95 text-ink ring-1 ring-black/5"}`}>
         {TABS.map(({ key, label, icon: Icon }) => {
           const on = active === key;
           return (
             <button key={key} type="button" onClick={() => onTab(key)} aria-current={on ? "page" : undefined}
               className="relative flex flex-1 flex-col items-center gap-0.5 rounded-2xl py-2 text-[11px] font-medium"
-              style={on ? { background: `${color}1A`, color } : { color: "#5b6170" }}>
+              style={on ? (dark ? { background: color, color: "#fff" } : { background: `${color}1A`, color }) : { color: dark ? "rgba(234,227,221,.65)" : "#5b6170" }}>
               <Icon size={20} strokeWidth={on ? 2.4 : 2} />
               {label}
-              {badges[key] && <span className="absolute right-[calc(50%-14px)] top-1.5 size-2 rounded-full ring-2 ring-white" style={{ background: color }} />}
+              {badges[key] && <span className={`absolute right-[calc(50%-14px)] top-1.5 size-2 rounded-full ring-2 ${dark ? "ring-[#07384c]" : "ring-white"}`} style={{ background: color }} />}
             </button>
           );
         })}
@@ -99,9 +99,9 @@ export function SearchOverlay({ products, categories, theme, onClose, render }: 
 }
 
 /** Plato a pantalla completa: se desliza a los lados para ver los demás de la misma lista. */
-export function DishViewer({ list, index, onIndex, onClose, category, color, price, canAdd, onAdd, fav, onFav, children }: {
+export function DishViewer({ list, index, onIndex, onClose, category, color, price, canAdd, onAdd, fav, onFav, children, morros = false }: {
   list: MenuProduct[]; index: number; onIndex: (i: number) => void; onClose: () => void; category: string | null; color: string;
-  price: (p: MenuProduct) => React.ReactNode; canAdd: boolean; onAdd: (p: MenuProduct) => void; fav: boolean; onFav: () => void; children: React.ReactNode;
+  price: (p: MenuProduct) => React.ReactNode; canAdd: boolean; onAdd: (p: MenuProduct) => void; fav: boolean; onFav: () => void; children: React.ReactNode; morros?: boolean;
 }) {
   const p = list[index];
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -130,11 +130,11 @@ export function DishViewer({ list, index, onIndex, onClose, category, color, pri
           : p.photoUrl ? <img key={p.id} src={p.photoUrl} alt="" className="absolute inset-0 size-full object-cover" />
           : <div className="absolute inset-0" style={{ background: `linear-gradient(160deg, ${color}, #0A0A0A)` }} />}
         <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/60 to-transparent" />
-        <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
+        <div className={`absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t ${morros ? "from-[#07384c]/95 via-[#07384c]/45" : "from-black/90 via-black/40"} to-transparent`} />
 
         <div className="fixed inset-x-0 top-0 z-10 mx-auto flex max-w-md items-center gap-3 p-4">
           <button type="button" aria-label="Cerrar" onClick={onClose} className="grid size-10 shrink-0 place-items-center rounded-full bg-black/40 backdrop-blur"><X size={20} /></button>
-          <p className="min-w-0 flex-1 truncate text-sm font-bold uppercase tracking-wider">{category ?? ""}</p>
+          <p className={`min-w-0 flex-1 truncate uppercase ${morros ? "m-display text-base" : "text-sm font-bold tracking-wider"}`}>{category ?? ""}</p>
           {list.length > 1 && <span className="rounded-full bg-black/40 px-2.5 py-1 text-xs font-semibold backdrop-blur">{index + 1} / {list.length}</span>}
         </div>
 
@@ -145,11 +145,11 @@ export function DishViewer({ list, index, onIndex, onClose, category, color, pri
 
         <div className="absolute inset-x-0 bottom-0 mx-auto max-w-md px-5 pb-[calc(max(env(safe-area-inset-bottom),0.75rem)+5.5rem)]">
           <div className="flex items-center gap-2">
-            <span className="rounded-full px-3 py-1.5 text-sm font-bold" style={{ background: color }}>{price(p)}</span>
+            <span className={`rounded-full px-3 py-1.5 ${morros ? "m-display text-base" : "text-sm font-bold"}`} style={{ background: color }}>{price(p)}</span>
             {canAdd && p.isAvailable && <button type="button" onClick={() => onAdd(p)} className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3.5 py-1.5 text-sm font-semibold backdrop-blur">Agregar <Plus size={16} /></button>}
           </div>
           <div className="mt-2 flex items-end gap-3">
-            <h2 className="min-w-0 flex-1 text-3xl font-extrabold uppercase leading-none tracking-tight">{p.name} {p.spicyLevel ? <span className="text-xl">{"🌶".repeat(p.spicyLevel)}</span> : null}</h2>
+            <h2 className={`min-w-0 flex-1 uppercase leading-none ${morros ? "m-display text-[2.6rem]" : "text-3xl font-extrabold tracking-tight"}`}>{p.name} {p.spicyLevel ? <span className="text-xl">{"🌶".repeat(p.spicyLevel)}</span> : null}</h2>
             <button type="button" aria-label={fav ? "Quitar de favoritos" : "Guardar en favoritos"} aria-pressed={fav} onClick={onFav} className="grid size-12 shrink-0 place-items-center rounded-full bg-white/15 backdrop-blur">
               <Heart size={22} className={fav ? "fill-current" : ""} style={fav ? { color } : undefined} />
             </button>
@@ -159,7 +159,7 @@ export function DishViewer({ list, index, onIndex, onClose, category, color, pri
           </button>
         </div>
       </div>
-      <div ref={details} className="relative -mt-6 rounded-t-3xl bg-white px-5 pb-36 pt-6 text-ink">
+      <div ref={details} className={`relative -mt-6 rounded-t-3xl px-5 pb-36 pt-6 ${morros ? "morros" : "bg-white text-ink"}`}>
         <div className="mx-auto max-w-md">{children}</div>
       </div>
     </div>
@@ -176,5 +176,36 @@ export function WifiBox({ name, password }: { name: string; password: string | n
       </div>
       {password && <button type="button" className="btn btn-primary mt-4 w-full" onClick={() => navigator.clipboard?.writeText(password).then(() => toast("Clave copiada", "success"), () => toast("No se pudo copiar; escríbela a mano", "error"))}><Copy size={16} /> Copiar clave</button>}
     </>
+  );
+}
+
+/** Destello de ocho puntas (decoración de los títulos del estilo Los Morros). */
+export function Sparkle({ size = 22, className = "" }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className={className} fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round">
+      <path d="M12 1.5v21M1.5 12h21M4.6 4.6l14.8 14.8M19.4 4.6 4.6 19.4" />
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Título de sección en cursiva dorada entre dos destellos, como en el menú impreso. */
+export function MorrosTitle({ children, small = false }: { children: React.ReactNode; small?: boolean }) {
+  return (
+    <h2 className={`flex items-center justify-center gap-3 text-center ${small ? "mb-2 mt-7" : "mb-3 mt-9"}`}>
+      <Sparkle size={small ? 16 : 22} className="shrink-0 text-[var(--m-red)]" />
+      <span className={`m-script leading-[0.95] ${small ? "text-[1.9rem]" : typeof children === "string" && children.length > 18 ? "text-[1.75rem]" : typeof children === "string" && children.length > 12 ? "text-[2.2rem]" : "text-[2.6rem]"}`}>{children}</span>
+      <Sparkle size={small ? 16 : 22} className="shrink-0 text-[var(--m-red)]" />
+    </h2>
+  );
+}
+
+/** Cinta roja con "LM", el distintivo del menú de Los Morros. */
+export function LmRibbon({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 74 156" aria-hidden className={className}>
+      <path fill="#f12736" d="M0 0h73.4v156L36.7 134.9 0 156Z" />
+      <path fill="#ffffff" d="M59 107.9h-7.7V72.7l-6.2 16.8h-4.5l-6.2-16.8v24.5l-3.9-3.7-3.8 3.6V48.1h4.4l11.8 27.2 11.8-27.2H59Zm-24.3 0H14.4V48.1h7.7v52.1h12.6Z" />
+    </svg>
   );
 }

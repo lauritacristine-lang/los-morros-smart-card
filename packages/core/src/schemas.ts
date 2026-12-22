@@ -145,8 +145,9 @@ export const brandingIn = z.object({
   secondaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
   logoUrl: z.string().max(500).nullable().optional(),
   coverUrl: z.string().max(500).nullable().optional(),
+  displayFontUrl: z.string().regex(/^\/files\/[a-f0-9-]{8}-[a-f0-9]{24}\.(ttf|otf|woff2?)$/, "Sube la tipografía desde el panel").nullable().optional(),
   welcomeMessage: optText(300),
-  menuTheme: z.enum(["crema", "rojo", "verde", "azul", "morado", "cafe", "noche", "plato"]),
+  menuTheme: z.enum(["crema", "rojo", "verde", "azul", "morado", "cafe", "noche", "plato", "morros"]),
 });
 
 export const branchSettingsIn = z.object({

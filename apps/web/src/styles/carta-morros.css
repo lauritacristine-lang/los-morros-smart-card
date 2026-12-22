@@ -1,0 +1,29 @@
+/* Estilo de carta "Los Morros". Paleta tomada de su identidad (carpetas Perfil y Ancla):
+ * rojo #F12736, azul marino #07384C, crema #EAE3DD, blanco, amarillo #F5CC4D y vino #901430.
+ * Letras sin degradados. La letra de cartel ("Morros Display") es la tipografía que la marca sube en Ajustes → Marca
+ * (RavenHell en Los Morros, con licencia comercial, por eso no está en el repositorio). Sin ella se usa la de respaldo.
+ * Cormorant es libre (OFL). */
+@font-face { font-family: "Morros Serif"; src: url("/fonts/cormorant-italic.ttf") format("truetype"); font-weight: 300 700; font-style: italic; font-display: swap; }
+@font-face { font-family: "Morros Serif"; src: url("/fonts/cormorant.ttf") format("truetype"); font-weight: 300 700; font-style: normal; font-display: swap; }
+
+.morros {
+  --m-bg: #eae3dd;
+  --m-paper: #ffffff;
+  --m-ink: #07384c;
+  --m-red: #f12736;
+  --m-wine: #901430;
+  --m-gold: #f5cc4d;
+  background: var(--m-bg);
+  color: var(--m-ink);
+}
+.m-display { font-family: "Morros Display", "Arial Narrow", Impact, sans-serif; font-weight: 700; letter-spacing: 0.01em; text-transform: uppercase; }
+.m-serif { font-family: "Morros Serif", Georgia, serif; font-style: italic; }
+.m-roman { font-family: "Morros Serif", Georgia, serif; font-style: normal; }
+/* Títulos de sección: Cormorant cursiva, color sólido */
+.m-script { font-family: "Morros Serif", Georgia, serif; font-style: italic; font-weight: 700; color: var(--m-red); }
+/* "LOS MORROS" del encabezado: letra de cartel en color sólido */
+.m-retro { font-family: "Morros Display", Impact, sans-serif; font-weight: 900; text-transform: uppercase; color: #fff; }
+/* Línea de puntos entre el nombre y el precio */
+.m-leader { flex: 1; min-width: 1rem; border-bottom: 2px dotted rgba(7, 56, 76, 0.3); transform: translateY(-0.3em); }
+/* Etiqueta sobre la foto, como "TORRE CHAPIZA" en el menú impreso */
+.m-tag { clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 50%, 100% 100%, 0 100%); }

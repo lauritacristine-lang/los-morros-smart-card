@@ -9,6 +9,8 @@ import { callIn, claimPaidIn, helloIn, parse, productReviewIn, reviewIn, type Ca
 import { effective, inMenu, overridesFor } from "../menu-scope";
 import { enabledModules, inBranch, type TenantContext } from "../tenant";
 import { refreshTableStatus } from "./floor";
+import { devicePayments, mineCents, requestPayment, tableBill } from "./bill";
+import { fromCents } from "../money";
 import { categoryOpen, localHHMM } from "./menu";
 import { createOrder } from "./orders";
 import * as tableCart from "./table-cart";
@@ -98,38 +100,44 @@ async function brandFor(ctx: TenantContext) {
   };
 }
 
-export async function publicTable(db: DB, token: string) {
+export async function publicTable(db: DB, token: string, deviceId: string | null = null) {
   const { ctx, table, qr } = await byToken(db, token);
   await db.update(qrCodes).set({ scans: sql`${qrCodes.scans} + 1` }).where(eq(qrCodes.id, qr.id));
-  const [menu, brand, methods, account, trivia, reviewable, cart, tracking, calls] = await Promise.all([
+  const [menu, brand, methods, account, trivia, reviewable, cart, tracking, calls, myPayments] = await Promise.all([
     publicMenu(ctx), brandFor(ctx),
     db.select().from(paymentMethods).where(and(inBranch(ctx, paymentMethods), eq(paymentMethods.enabled, true))).orderBy(asc(paymentMethods.sort)),
-    tableAccount(ctx, table.id),
+    tableAccount(db, table),
     ctx.modules.includes("trivia") ? publicGame(ctx) : Promise.resolve(null),
     reviewableProducts(ctx, table.id),
     tableCart.getCart(db, table),
     tableTracking(ctx, table.id),
     openCalls(db, table.id),
+    devicePayments(db, table.id, deviceId),
   ]);
   const settings = await getBranchSettings(ctx);
   const tableClosed = settings.qrRequiresOpenTable && table.status === "free";
   return {
     table: { number: table.number, status: table.status, closed: tableClosed },
-    brand, menu, account, trivia, reviewableProductIds: reviewable, cart, tracking, calls,
+    brand, menu, account, trivia, reviewableProductIds: reviewable, cart, tracking, calls, myPayments,
     paymentMethods: methods.map(({ kind, label, details, url, imageUrl }) => ({ kind, label, details, url, imageUrl })),
     canOrder: ctx.modules.includes("orders") && brand.isOpen && !tableClosed,
     loyalty: ctx.modules.includes("loyalty") ? { orgSlug: ctx.organizationSlug } : null,
   };
 }
 
-async function tableAccount(ctx: TenantContext, tableId: string) {
-  const open = await ctx.db.select().from(orders).where(and(eq(orders.tableId, tableId), ne(orders.payStatus, "paid"), ne(orders.status, "cancelled"))).orderBy(asc(orders.createdAt));
-  if (!open.length) return { orders: [], total: 0, payStatus: null };
-  const items = await ctx.db.select().from(orderItems).where(sql`${orderItems.orderId} in ${open.map((o) => o.id)}`);
+/** Cuenta de la mesa para el comensal: total, ya pagado, falta por pagar y cuánto consumió cada nombre */
+async function tableAccount(db: DB, table: { id: string; number: number; guestCount: number | null }) {
+  const b = await tableBill(db, table);
+  const names = [...new Set(b.items.map((i) => i.dinerName).filter((n): n is string => !!n))];
   return {
-    orders: open.map((o) => ({ number: o.number, status: o.status, total: o.total, items: items.filter((i) => i.orderId === o.id).map(({ name, qty, lineTotal, variantName, dinerName }) => ({ name, qty, lineTotal, variantName, dinerName })) })),
-    total: open.reduce((a, o) => a + Number(o.total), 0),
-    payStatus: open.some((o) => o.payStatus === "claimed") ? "claimed" : "unpaid",
+    orders: b.open.map((o) => ({ number: o.number, status: o.status, total: o.total, items: b.items.filter((i) => i.orderId === o.id).map(({ name, qty, lineTotal, variantName, dinerName }) => ({ name, qty, lineTotal, variantName, dinerName })) })),
+    total: fromCents(b.totalCents),
+    paid: fromCents(b.paidCents),
+    remaining: fromCents(b.remainingCents),
+    pending: fromCents(b.pendingCents),
+    guests: b.guests,
+    byDiner: names.map((name) => ({ name, total: fromCents(mineCents(b, name)) })),
+    payStatus: b.open.some((o) => o.payStatus === "claimed") ? "claimed" : b.open.length ? "unpaid" : null,
   };
 }
 
@@ -165,10 +173,19 @@ async function openCalls(db: DB, tableId: string) {
 }
 
 /** Lo que cada celular de la mesa consulta cada pocos segundos: pedido compartido, avance de los pedidos y llamados abiertos. */
-export async function publicLive(db: DB, token: string) {
+export async function publicLive(db: DB, token: string, deviceId: string | null = null) {
   const { ctx, table } = await byToken(db, token);
-  const [cart, tracking, calls] = await Promise.all([tableCart.getCart(db, table), tableTracking(ctx, table.id), openCalls(db, table.id)]);
-  return { cart, tracking, calls };
+  const [cart, tracking, calls, account, myPayments] = await Promise.all([
+    tableCart.getCart(db, table), tableTracking(ctx, table.id), openCalls(db, table.id), tableAccount(db, table), devicePayments(db, table.id, deviceId),
+  ]);
+  return { cart, tracking, calls, account, myPayments };
+}
+
+/** El comensal elige cuánto y cómo pagar; queda pendiente hasta que el mesero o la caja lo confirma */
+export async function publicPayRequest(db: DB, token: string, input: unknown) {
+  const { ctx, table } = await byToken(db, token);
+  const r = await requestPayment(db, ctx, table, input);
+  return { id: r.id, amount: r.amount, tip: r.tip, kind: r.kind, status: r.status };
 }
 
 /** Cada celular que abre la carta de la mesa cuenta como un comensal (una vez por visita). */

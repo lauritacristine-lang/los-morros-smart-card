@@ -7,10 +7,11 @@ import { ALLERGEN, ORDER_STATUS } from "@/i18n/es";
 import { THEMES } from "./BrandForm";
 import { lineUnit, type CartLine, type MenuProduct } from "./OrderBuilder";
 import { toast } from "./ui/toast";
+import { PayDone, PayFlow, PayWaiting, type MyPayment, type PayAccount } from "./PayFlow";
 
 type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
 type PM = { kind: string; label: string; details: string | null; url: string | null; imageUrl: string | null };
-type Account = { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null; dinerName?: string | null }[] }[]; total: number; payStatus: string | null };
+type Account = PayAccount & { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null; dinerName?: string | null }[] }[]; payStatus: string | null };
 /** Línea del pedido compartido de la mesa (vive en el servidor: todos los celulares de la mesa ven lo mismo). */
 /** Avance de un pedido de la mesa: 0 Enviado · 1 Aceptado · 2 Preparando · 3 Listo · 4 Entregado (-1 cancelado). */
 type Tracked = { id: string; number: number; stage: number; times: { sent: string; accepted: string | null; preparing: string | null; ready: string | null }; items: { name: string; qty: number; variantName: string | null; dinerName: string | null }[] };
@@ -26,11 +27,18 @@ export type TableView = {
   cart?: SharedLine[];
   tracking?: Tracked[];
   calls?: OpenCall[];
+  myPayments?: MyPayment[];
 };
 export type DeliveryView = { brand: Brand; menu: TableView["menu"]; paymentMethods: PM[]; delivery: { fee: number; hours: string | null; zones: string | null } };
 
 const DINER_KEY = "fro-diner-name";
 const DEVICE_KEY = "fro-device";
+/** Id aleatorio de este celular (no identifica a la persona): cuenta comensales y muestra el estado de su propio pago */
+export function deviceId() {
+  let d = localStorage.getItem(DEVICE_KEY);
+  if (!d) { d = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`; localStorage.setItem(DEVICE_KEY, d); }
+  return d;
+}
 /** Lo que el comensal puede pedirle al mesero (mismos motivos que ve el salón) */
 export const CALL_OPTIONS = [
   { reason: "call", label: "Que venga el mesero", hint: "Te atiende en tu mesa", icon: Bell },
@@ -142,7 +150,6 @@ function RateProduct({ api, productId, onDone }: { api: string; productId: strin
   );
 }
 
-const PAY_FROM_KIND: Record<string, string> = { cash_table: "cash", cash_register: "cash", transfer: "transfer", wallet: "wallet", link: "link" };
 
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -217,6 +224,10 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const sendKey = useRef<string>("");
   const [tracking, setTracking] = useState<Tracked[]>((data as TableView).tracking ?? []);
   const [calls, setCalls] = useState<OpenCall[]>((data as TableView).calls ?? []);
+  const [acct, setAcct] = useState<Account | null>((data as TableView).account ?? null);
+  const [myPays, setMyPays] = useState<MyPayment[]>((data as TableView).myPayments ?? []);
+  const [changingPay, setChangingPay] = useState(false);
+  const device = useRef("");
   const lastStages = useRef<Map<string, number> | null>(null);
   const [pick, setPick] = useState<{ variantId: string | null; modifierIds: string[] }>({ variantId: null, modifierIds: [] });
   const [sheet, setSheet] = useState<null | "cart" | "account" | "pay" | "review" | "done" | "orders" | "waiter">(null);
@@ -256,10 +267,9 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
     setDiner(localStorage.getItem(DINER_KEY) ?? "");
     setWelcomed(!!sessionStorage.getItem(`fro-welcome:${api}`));
     // Cada celular que abre la carta cuenta como un comensal de la mesa (una vez por sesión)
-    let device = localStorage.getItem(DEVICE_KEY);
-    if (!device) { device = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`; localStorage.setItem(DEVICE_KEY, device); }
+    device.current = deviceId();
     const helloKey = `fro-hello:${api}`;
-    if (!sessionStorage.getItem(helloKey)) request(`${api}/hello`, "POST", { deviceId: device }).then(() => sessionStorage.setItem(helloKey, "1")).catch(() => undefined);
+    if (!sessionStorage.getItem(helloKey)) request(`${api}/hello`, "POST", { deviceId: device.current }).then(() => sessionStorage.setItem(helloKey, "1")).catch(() => undefined);
   }, [mode, api]);
   // La vista completa trae el carrito; entre una y otra se consulta solo el carrito cada 4 s (si la pantalla está visible)
   const tableCart = (data as TableView).cart;
@@ -268,6 +278,21 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   useEffect(() => { if (tableTracking) setTracking(tableTracking); }, [tableTracking]);
   const tableCalls = (data as TableView).calls;
   useEffect(() => { if (tableCalls) setCalls(tableCalls); }, [tableCalls]);
+  const tableAcct = (data as TableView).account;
+  useEffect(() => { if (tableAcct) setAcct(tableAcct); }, [tableAcct]);
+  const tablePays = (data as TableView).myPayments;
+  useEffect(() => { if (tablePays) setMyPays(tablePays); }, [tablePays]);
+  // Aviso cuando el mesero o la caja confirma (o rechaza) mi pago
+  const lastPay = useRef<string | null>(null);
+  const myLast = myPays[0];
+  useEffect(() => {
+    const key = myLast ? `${myLast.id}:${myLast.status}` : null;
+    const before = lastPay.current;
+    lastPay.current = key;
+    if (!before || !myLast || before === key || !before.startsWith(myLast.id)) return;
+    if (myLast.status === "confirmed") { toast("¡Pago recibido!", "success"); navigator.vibrate?.(200); setChangingPay(false); setSheet("pay"); }
+    if (myLast.status === "rejected") { toast("No pudieron confirmar tu pago", "error"); setChangingPay(true); }
+  }, [myLast]);
   // Aviso cuando un pedido avanza (sobre todo cuando ya está listo)
   useEffect(() => {
     const now = new Map(tracking.map((o) => [o.id, o.stage]));
@@ -286,7 +311,8 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
     if (mode !== "table") return;
     const tick = () => {
       if (document.visibilityState !== "visible") return;
-      request<{ cart: SharedLine[]; tracking: Tracked[]; calls: OpenCall[] }>(`${api}/live`).then((r) => { setShared(r.cart); setTracking(r.tracking); setCalls(r.calls ?? []); }).catch(() => undefined);
+      request<{ cart: SharedLine[]; tracking: Tracked[]; calls: OpenCall[]; account: Account; myPayments: MyPayment[] }>(`${api}/live?d=${encodeURIComponent(device.current)}`)
+        .then((r) => { setShared(r.cart); setTracking(r.tracking); setCalls(r.calls ?? []); if (r.account) setAcct(r.account); setMyPays(r.myPayments ?? []); }).catch(() => undefined);
     };
     const t = setInterval(tick, 4000);
     document.addEventListener("visibilitychange", tick);
@@ -363,7 +389,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
           {tv && (
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button onClick={() => setSheet("waiter")} className="flex items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 py-2.5 text-sm font-medium text-ink shadow-sm"><Bell size={16} /> Llamar al mesero</button>
-              <button onClick={() => setSheet("account")} className="flex items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 py-2.5 text-sm font-medium text-ink shadow-sm"><Receipt size={16} /> Mi cuenta {tv.account.total ? `· ${cur(tv.account.total)}` : ""}</button>
+              <button onClick={() => setSheet("account")} className="flex items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 py-2.5 text-sm font-medium text-ink shadow-sm"><Receipt size={16} /> Mi cuenta {acct?.remaining ? `· ${cur(acct.remaining)}` : ""}</button>
             </div>
           )}
           {tv?.trivia && <div className="mt-4"><Trivia api={api} trivia={tv.trivia} /></div>}
@@ -554,16 +580,21 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
 
       {sheet === "account" && tv && (
         <Sheet title={`Cuenta · Mesa ${tv.table.number}`} onClose={() => setSheet(null)}>
-          {!tv.account.orders.length ? <p className="text-sm text-muted">Aún no hay pedidos en esta mesa.</p> : (
+          {!acct?.orders.length ? <p className="text-sm text-muted">Aún no hay pedidos en esta mesa.</p> : (
             <>
-              {tv.account.orders.map((o) => (
+              {acct.orders.map((o) => (
                 <div key={o.number} className="mb-3 rounded-2xl bg-soft p-3 text-sm">
                   <p className="mb-1 flex justify-between font-medium"><span>Pedido #{o.number}</span><span>{ORDER_STATUS[o.status]}</span></p>
                   {o.items.map((i, k) => <p key={k} className="flex justify-between gap-2"><span>{i.qty}× {i.name}{i.variantName ? ` (${i.variantName})` : ""}{i.dinerName ? <span className="text-xs text-muted"> · {i.dinerName}</span> : null}</span><span>{cur(i.lineTotal)}</span></p>)}
                 </div>
               ))}
-              <p className="mb-4 flex justify-between text-lg font-bold"><span>Total</span><span>{cur(tv.account.total)}</span></p>
-              {tv.account.payStatus === "claimed" ? <p className="rounded-xl bg-violet-50 px-3 py-2 text-sm text-violet-800">Avisaste que pagaste. El mesero lo confirma en un momento.</p> : (
+              <div className="mb-4 space-y-0.5">
+                <p className="flex justify-between text-sm"><span>Total</span><span>{cur(acct.total)}</span></p>
+                {acct.paid > 0 && <p className="flex justify-between text-sm text-green-700"><span>Ya pagado</span><span>− {cur(acct.paid)}</span></p>}
+                <p className="flex justify-between text-lg font-bold"><span>Falta por pagar</span><span>{cur(acct.remaining)}</span></p>
+              </div>
+              {myLast?.status === "pending" ? <button className="w-full rounded-xl bg-amber-50 px-3 py-2 text-left text-sm text-amber-800" onClick={() => setSheet("pay")}>Tu pago de {cur(Number(myLast.amount) + Number(myLast.tip))} está por confirmar. Ver</button>
+              : acct.payStatus === "claimed" ? <p className="rounded-xl bg-violet-50 px-3 py-2 text-sm text-violet-800">Avisaste que pagaste. El mesero lo confirma en un momento.</p> : (
                 <div className="grid grid-cols-2 gap-2">
                   <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => request(`${api}/bill`, "POST", {}), "Pediste la cuenta")}>Pedir la cuenta</button>
                   <button className="btn btn-primary" onClick={() => setSheet("pay")}>Pagar</button>
@@ -595,22 +626,19 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
         </Sheet>
       )}
 
-      {sheet === "pay" && tv && (
-        <Sheet title="¿Cómo quieres pagar?" onClose={() => setSheet("account")}>
-          {!tv.paymentMethods.length ? <p className="text-sm text-muted">Pídele la cuenta a tu mesero.</p> : (
-            <div className="space-y-3">
-              {tv.paymentMethods.map((m, i) => (
-                <div key={i} className="space-y-2">
-                  <PaymentDetails m={m} />
-                  {m.kind !== "cash_table" && m.kind !== "cash_register" ? (
-                    <button className="btn btn-primary btn-sm w-full" disabled={busy} onClick={async () => { if (await act(() => request(`${api}/paid`, "POST", { method: PAY_FROM_KIND[m.kind] }), "¡Gracias! Avisamos al restaurante")) setSheet("review"); }}>Ya pagué con {m.label}</button>
-                  ) : (
-                    <button className="btn btn-secondary btn-sm w-full" disabled={busy} onClick={() => act(() => request(`${api}/bill`, "POST", {}), "El mesero viene a cobrarte")}>Que venga el mesero</button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+      {sheet === "pay" && tv && acct && (
+        <Sheet title="Pagar" onClose={() => { setSheet(acct.orders.length ? "account" : null); setChangingPay(false); }}>
+          {myLast?.status === "pending" && !changingPay ? <PayWaiting p={myLast} cur={cur} onChange={() => setChangingPay(true)} />
+            : myLast?.status === "confirmed" && !changingPay && Date.now() - new Date(myLast.resolvedAt ?? myLast.createdAt).getTime() < 30 * 60_000 ? (
+              <>
+                <PayDone p={myLast} cur={cur} onReview={() => setSheet("review")} />
+                {acct.remaining > 0 && <button className="mt-3 w-full text-sm text-muted underline" onClick={() => setChangingPay(true)}>Faltan {cur(acct.remaining)} en la mesa · pagar otra parte</button>}
+              </>
+            ) : !acct.remaining ? <p className="text-sm text-muted">Esta mesa no tiene nada pendiente por pagar.</p>
+            : <PayFlow api={api} deviceId={device.current || deviceId()} account={acct} methods={tv.paymentMethods} diner={diner}
+                setDiner={(n) => { setDiner(n); if (n.trim()) localStorage.setItem(DINER_KEY, n.trim()); }}
+                cur={cur} rejected={myLast?.status === "rejected"}
+                onSent={() => { setChangingPay(false); toast("Listo, avisamos al restaurante", "success"); reload(); }} />}
         </Sheet>
       )}
 

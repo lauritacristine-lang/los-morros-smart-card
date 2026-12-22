@@ -1,14 +1,14 @@
 "use client";
 import { use, useCallback, useEffect, useState } from "react";
 import { request } from "@/lib/client";
-import { PublicMenu, type TableView } from "@/components/PublicMenu";
+import { PublicMenu, deviceId, type TableView } from "@/components/PublicMenu";
 
 export default function TableMenu({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
   const api = `/api/v1/public/t/${encodeURIComponent(token)}`;
   const [data, setData] = useState<TableView | null>(null);
   const [error, setError] = useState("");
-  const load = useCallback(() => request<TableView>(api).then(setData).catch((e) => setError(e.message)), [api]);
+  const load = useCallback(() => request<TableView>(`${api}?d=${encodeURIComponent(deviceId())}`).then(setData).catch((e) => setError(e.message)), [api]);
   useEffect(() => {
     load();
     const t = setInterval(load, 15000);

@@ -19,17 +19,20 @@ async function handle(req: NextRequest, { params }: Ctx) {
     const d = await db();
     const key = `${req.method} ${path.join("/")}`;
     const body = (await readBody(req)) as Record<string, unknown> | undefined;
+    // Id del celular (aleatorio, guardado en el navegador) para mostrarle el estado de su propio pago
+    const device = req.nextUrl.searchParams.get("d")?.slice(0, 64) || null;
     switch (key) {
-      case "GET ": return ok(await publicSvc.publicTable(d, token));
+      case "GET ": return ok(await publicSvc.publicTable(d, token, device));
       case "POST orders": return ok(await publicSvc.publicCreateOrder(d, token, body ?? {}), 201);
       case "POST call": return ok(await publicSvc.publicCallWaiter(d, token, body ?? {}));
       case "POST bill": return ok(await publicSvc.publicCallWaiter(d, token, { reason: "bill" }));
       case "POST hello": return ok(await publicSvc.publicHello(d, token, body ?? {}));
+      case "POST pay": return ok(await publicSvc.publicPayRequest(d, token, body ?? {}), 201);
       case "POST paid": return ok(await publicSvc.publicClaimPaid(d, token, body));
       case "POST reviews": return ok(await publicSvc.publicReview(d, token, body), 201);
       case "POST product-reviews": return ok(await publicSvc.publicProductReview(d, token, body), 201);
       case "POST loyalty": return ok(await loyalty.publicLinkTable(d, token, body));
-      case "GET live": return ok(await publicSvc.publicLive(d, token));
+      case "GET live": return ok(await publicSvc.publicLive(d, token, device));
       case "GET cart": return ok(await publicSvc.publicCart(d, token));
       case "POST cart": return ok(await publicSvc.publicCartAdd(d, token, body ?? {}), 201);
       case "POST cart/send": return ok(await publicSvc.publicCartSend(d, token, body ?? {}), 201);

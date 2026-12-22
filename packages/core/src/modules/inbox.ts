@@ -1,15 +1,16 @@
 import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
-import { diningTables, notifications, orders, products } from "@fro/db";
+import { diningTables, notifications, orders, paymentRequests, products } from "@fro/db";
 import { assertCan } from "../permissions";
 import { inMenu } from "../menu-scope";
 import { inBranch, type TenantContext } from "../tenant";
 
 export async function headerCounts(ctx: TenantContext) {
-  const [claims, unread] = await Promise.all([
+  const [oldClaims, requests, unread] = await Promise.all([
     ctx.db.$count(orders, and(inBranch(ctx, orders), eq(orders.payStatus, "claimed"))),
+    ctx.db.$count(paymentRequests, and(inBranch(ctx, paymentRequests), eq(paymentRequests.status, "pending"))),
     ctx.db.$count(notifications, and(inBranch(ctx, notifications), isNull(notifications.readAt))),
   ]);
-  return { claims, unread };
+  return { claims: oldClaims + requests, unread };
 }
 
 export async function listNotifications(ctx: TenantContext) {

@@ -13,6 +13,7 @@ import { ROLE } from "@/i18n/es";
 import { ago } from "@/lib/format";
 import { signOutAction } from "@/app/actions";
 import { Modal } from "./ui/primitives";
+import { PendingPaymentsPanel } from "./PendingPayments";
 
 const ICONS: Record<NavKey, typeof Home> = {
   inicio: Home, pedidos: ClipboardList, tomar: PenLine, domicilios: Bike, caja: Wallet, mostrador: Store, reportes: BarChart3, salon: LayoutGrid, cocina: ChefHat, mesas: QrCode,
@@ -169,15 +170,19 @@ function Header({ onMenu }: { onMenu: () => void }) {
   const s = useShell();
   const base = useBase();
   const { data } = useApi<{ claims: number }>("header", { live: 10000 });
+  const [pays, setPays] = useState(false);
   return (
     <header className="sticky top-0 flex h-[var(--header-h)] items-center gap-3 bg-bg/85 px-4 backdrop-blur md:px-6" style={{ zIndex: "var(--z-header)" }}>
       <button className="grid size-10 place-items-center rounded-full hover:bg-soft lg:hidden" onClick={onMenu} aria-label="Abrir menú"><MenuIcon size={20} /></button>
       <div className="flex-1"><SearchBox /></div>
       {(s.nav as string[]).includes("caja") && (
-        <Link href={`${base}/caja`} className="relative grid size-10 place-items-center rounded-full hover:bg-soft" aria-label={`Pagos por confirmar: ${data?.claims ?? 0}`} title="Pagos por confirmar">
-          <HandCoins size={18} />
-          {!!data?.claims && <span className="absolute right-1.5 top-1.5 grid min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">{data.claims}</span>}
-        </Link>
+        <>
+          <button onClick={() => setPays(true)} className={`relative flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium hover:bg-soft ${data?.claims ? "bg-brand-50 text-brand-ink" : ""}`} aria-label={`Pagos por confirmar: ${data?.claims ?? 0}`} title="Pagos por confirmar">
+            <HandCoins size={18} /><span className="hidden md:inline">Pagos</span>
+            {!!data?.claims && <span className="grid min-w-5 place-items-center rounded-full bg-brand px-1 text-[11px] font-bold text-white">{data.claims}</span>}
+          </button>
+          <PendingPaymentsPanel open={pays} onClose={() => setPays(false)} base={base} />
+        </>
       )}
       <Notifications />
       <BranchSwitcher />

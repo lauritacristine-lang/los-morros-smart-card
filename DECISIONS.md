@@ -45,3 +45,11 @@ El pedido del QR entra en **Pedidos › Recibidos**. El encargado lo revisa y to
 
 ## D29 — Los días se cortan con la hora de la sucursal, no la del servidor
 El servidor (SiteGround, GitHub) puede correr en UTC. Si "hoy" se calcula con su reloj, en México todo lo de después de las 6 p. m. cae en el día siguiente. Reportes, Inicio (hoy vs ayer), cifras de Pedidos, "Avance de hoy" de Cocina y el filtro de cierres de caja usan `local-day.ts` con la zona horaria de la sucursal (Ajustes → País, moneda y formato).
+
+## D30 — Cuenta y pago dividido desde el QR
+- El comensal elige cuánto (Todo, Partes iguales, Lo que pedí por su nombre, Otro monto), propina (Sin, 10 %, 15 %, Otra) y cómo (efectivo en la mesa, pagar en caja o los métodos de Ajustes → Pagos). Tarjeta en línea y recibo por correo se muestran como "próximamente".
+- La solicitud queda en `payment_requests` como pendiente; el mesero o la caja la confirma o la rechaza desde "Pagos por confirmar" (encabezado y Caja). El celular lo ve en vivo.
+- Al confirmar, el abono se reparte entre los pedidos abiertos de la mesa del más antiguo al más nuevo (`payments` admite varios pagos por pedido). Un pedido pasa a pagado cuando queda cubierto.
+- La propina se guarda aparte (`payments.tip`): no cuenta como venta en reportes, pero sí entra al "Debe haber" de la caja si es en efectivo.
+- Caja: entradas y salidas de efectivo (`cash_movements`), conteo de pagos por método y desglose de "Debe haber".
+- Diferencias deliberadas con DeepPilot: al quedar la cuenta en cero se cierra el "Pide la cuenta", y al liberar una mesa se cierran sus llamados abiertos.

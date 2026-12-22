@@ -526,7 +526,48 @@ export const payments = pgTable("payments", {
   orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
   cashSessionId: uuid("cash_session_id").references(() => cashSessions.id, { onDelete: "set null" }),
   method: text("method").$type<(typeof PAYMENT_METHOD_KEYS)[number]>().notNull(),
+  /** Lo que se abona al consumo (sin propina). Un pedido puede tener varios pagos parciales. */
   amount: money("amount").notNull(),
+  /** Propina: va aparte, no cuenta como venta */
+  tip: money("tip").notNull().default(0),
+  payerName: text("payer_name"),
+  requestId: uuid("request_id").references(() => paymentRequests.id, { onDelete: "set null" }),
+  createdBy: uuid("created_by"),
+  createdAt: created(),
+});
+
+/** Cómo quiere pagar el comensal desde el QR: todo, partes iguales, lo que pidió u otro monto */
+export const PAY_MODES = ["all", "equal", "mine", "custom"] as const;
+export const PAY_REQUEST_STATUSES = ["pending", "confirmed", "rejected"] as const;
+/** Pago que el comensal pidió desde su celular y que el mesero o la caja confirma */
+export const paymentRequests = pgTable("payment_requests", {
+  id: id(),
+  organizationId: org(),
+  branchId: branch(),
+  tableId: uuid("table_id").notNull().references(() => diningTables.id, { onDelete: "cascade" }),
+  deviceId: text("device_id").notNull(),
+  payerName: text("payer_name"),
+  mode: text("mode").$type<(typeof PAY_MODES)[number]>().notNull(),
+  amount: money("amount").notNull(),
+  tip: money("tip").notNull().default(0),
+  /** Tipo de método elegido por el comensal (cash_table, cash_register, transfer…) */
+  kind: text("kind").notNull(),
+  status: text("status").$type<(typeof PAY_REQUEST_STATUSES)[number]>().notNull().default("pending"),
+  method: text("method").$type<(typeof PAYMENT_METHOD_KEYS)[number]>(),
+  resolvedBy: uuid("resolved_by"),
+  resolvedAt: ts("resolved_at"),
+  createdAt: created(),
+});
+
+/** Entradas y salidas de efectivo de la caja que no son ventas (cambio, compras, retiros) */
+export const cashMovements = pgTable("cash_movements", {
+  id: id(),
+  organizationId: org(),
+  branchId: branch(),
+  cashSessionId: uuid("cash_session_id").notNull().references(() => cashSessions.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<"in" | "out">().notNull(),
+  amount: money("amount").notNull(),
+  reason: text("reason").notNull(),
   createdBy: uuid("created_by"),
   createdAt: created(),
 });

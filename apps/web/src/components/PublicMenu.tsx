@@ -11,7 +11,7 @@ import { PayDone, PayFlow, PayWaiting, type MyPayment, type PayAccount } from ".
 import { BottomNav, DishViewer, LmRibbon, MorrosTitle, SearchOverlay, useFavorites, WifiBox, type NavTab } from "./CartaParts";
 import "@/styles/carta-morros.css";
 
-type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; displayFonts?: { url: string; weight: number; italic: boolean }[]; instagramUrl?: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
+type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; displayFonts?: { url: string; weight: number; italic: boolean }[]; serifFonts?: { url: string; weight: number; italic: boolean }[]; instagramUrl?: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
 type PM = { kind: string; label: string; details: string | null; url: string | null; imageUrl: string | null };
 type Account = PayAccount & { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null; dinerName?: string | null }[] }[]; payStatus: string | null };
 /** Línea del pedido compartido de la mesa (vive en el servidor: todos los celulares de la mesa ven lo mismo). */
@@ -297,8 +297,14 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   // Con varios estilos, cada uno va en su grosor; con uno solo, ese cubre todos los grosores.
   const fontCss = useMemo(() => {
     const list = brand.displayFonts?.length ? brand.displayFonts : brand.displayFontUrl ? [{ url: brand.displayFontUrl, weight: 0, italic: false }] : [];
-    return list.map((f) => `@font-face{font-family:"Morros Display";src:url("${f.url}");font-weight:${list.length === 1 ? "100 900" : f.weight};font-style:${f.italic ? "italic" : "normal"};font-display:swap}`).join("");
-  }, [brand.displayFonts, brand.displayFontUrl]);
+    const face = (family: string, l: { url: string; weight: number; italic: boolean }[]) =>
+      l.map((f) => `@font-face{font-family:"${family}";src:url("${f.url}");font-weight:${l.length === 1 ? "100 900" : f.weight};font-style:${f.italic ? "italic" : "normal"};font-display:swap}`).join("");
+    // Letra secundaria: cada estilo (cursiva o normal) solo se usa si la marca lo subió; si no, sigue la Cormorant incluida.
+    const serif = brand.serifFonts ?? [];
+    const it = serif.filter((f) => f.italic), rn = serif.filter((f) => !f.italic);
+    const vars = [it.length && `--m-serif-i:"Morros Serif Marca","Morros Serif"`, rn.length && `--m-serif-n:"Morros Serif Marca","Morros Serif"`].filter(Boolean).join(";");
+    return face("Morros Display", list) + face("Morros Serif Marca", serif) + (vars ? `:root{${vars}}` : "");
+  }, [brand.displayFonts, brand.displayFontUrl, brand.serifFonts]);
   useEffect(() => {
     if (!fontCss) return;
     const el = document.createElement("style");

@@ -1,5 +1,6 @@
 /* Estilo de carta "Los Morros". Paleta tomada de su identidad (carpetas Perfil y Ancla):
  * rojo #F12736, azul marino #07384C, crema #EAE3DD, blanco, amarillo #F5CC4D y vino #901430.
+ * La letra secundaria ("Morros Serif Marca") también se puede subir; si no, se usa Cormorant incluida (--m-serif-i / --m-serif-n).
  * Letras sin degradados. La letra de cartel ("Morros Display") es la tipografía que la marca sube en Ajustes → Marca
  * (RavenHell en Los Morros, con licencia comercial, por eso no está en el repositorio). Sin ella se usa la de respaldo.
  * Cormorant es libre (OFL). */
@@ -19,10 +20,10 @@
   color: var(--m-ink);
 }
 .m-display { font-family: "Morros Display", "Arial Narrow", Impact, sans-serif; font-weight: 700; letter-spacing: 0.01em; text-transform: uppercase; }
-.m-serif { font-family: "Morros Serif", Georgia, serif; font-style: italic; }
-.m-roman { font-family: "Morros Serif", Georgia, serif; font-style: normal; }
+.m-serif { font-family: var(--m-serif-i, "Morros Serif"), Georgia, serif; font-style: italic; }
+.m-roman { font-family: var(--m-serif-n, "Morros Serif"), Georgia, serif; font-style: normal; }
 /* Títulos de sección: Cormorant cursiva, color sólido */
-.m-script { font-family: "Morros Serif", Georgia, serif; font-style: italic; font-weight: 700; color: var(--m-red); }
+.m-script { font-family: var(--m-serif-i, "Morros Serif"), Georgia, serif; font-style: italic; font-weight: 700; color: var(--m-red); }
 /* "LOS MORROS" del encabezado: letra de cartel en color sólido */
 .m-retro { font-family: "Morros Display", Impact, sans-serif; font-weight: 900; text-transform: uppercase; color: #fff; }
 /* Línea de puntos entre el nombre y el precio */

@@ -21,7 +21,7 @@ export const THEMES: Record<string, { label: string; desc: string; bg: string; f
 };
 
 type BrandFont = { url: string; weight: number; italic: boolean };
-type Brand = { displayName: string; primaryColor: string; secondaryColor: string | null; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; displayFonts?: BrandFont[]; instagramUrl?: string | null; welcomeMessage: string | null; menuTheme: string };
+type Brand = { displayName: string; primaryColor: string; secondaryColor: string | null; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; displayFonts?: BrandFont[]; serifFonts?: BrandFont[]; instagramUrl?: string | null; welcomeMessage: string | null; menuTheme: string };
 
 export function PhonePreview({ b }: { b: Brand }) {
   const t = THEMES[b.menuTheme] ?? THEMES.crema;
@@ -57,9 +57,9 @@ export function BrandForm({ onSaved, submitLabel = "Guardar marca" }: { onSaved?
     if (!data) return;
     // Antes se guardaba una sola tipografía: pasa a la lista como "Negrita" para poder sumar más estilos
     const fonts = data.displayFonts?.length ? data.displayFonts : data.displayFontUrl ? [{ url: data.displayFontUrl, weight: 700, italic: false }] : [];
-    setB({ ...data, displayFonts: fonts, welcomeMessage: data.welcomeMessage ?? "" });
+    setB({ ...data, displayFonts: fonts, serifFonts: data.serifFonts ?? [], welcomeMessage: data.welcomeMessage ?? "" });
   }, [data]);
-  const save = useAction(() => ["PUT", "branding", { ...b, secondaryColor: b.secondaryColor || null, welcomeMessage: b.welcomeMessage || null, instagramUrl: b.instagramUrl?.trim() || null, displayFonts: b.displayFonts ?? [], displayFontUrl: null }], { success: "Marca guardada", onSuccess: () => onSaved?.() });
+  const save = useAction(() => ["PUT", "branding", { ...b, secondaryColor: b.secondaryColor || null, welcomeMessage: b.welcomeMessage || null, instagramUrl: b.instagramUrl?.trim() || null, displayFonts: b.displayFonts ?? [], serifFonts: b.serifFonts ?? [], displayFontUrl: null }], { success: "Marca guardada", onSuccess: () => onSaved?.() });
   return (
     <form className="grid gap-6 lg:grid-cols-[1fr_300px]" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
       <div className="space-y-4">
@@ -84,7 +84,20 @@ export function BrandForm({ onSaved, submitLabel = "Guardar marca" }: { onSaved?
             ))}
           </div>
         </fieldset>
-        {b.menuTheme === "morros" && <div><span className="label">Tipografía de la carta</span><FontList fonts={b.displayFonts ?? []} onChange={(displayFonts) => setB({ ...b, displayFonts })} /></div>}
+        {b.menuTheme === "morros" && (
+          <>
+            <div>
+              <span className="label">Letra principal (cartel)</span>
+              <FontList kind="display" fonts={b.displayFonts ?? []} onChange={(displayFonts) => setB({ ...b, displayFonts })}
+                onMove={(f) => setB({ ...b, displayFonts: (b.displayFonts ?? []).filter((x) => x.url !== f.url), serifFonts: [...(b.serifFonts ?? []), f].sort((x, y) => x.weight - y.weight).slice(0, 8) })} />
+            </div>
+            <div>
+              <span className="label">Letra secundaria (cursiva)</span>
+              <FontList kind="serif" fonts={b.serifFonts ?? []} onChange={(serifFonts) => setB({ ...b, serifFonts })}
+                onMove={(f) => setB({ ...b, serifFonts: (b.serifFonts ?? []).filter((x) => x.url !== f.url), displayFonts: [...(b.displayFonts ?? []), f].sort((x, y) => x.weight - y.weight).slice(0, 8) })} />
+            </div>
+          </>
+        )}
         <button className="btn btn-primary" disabled={save.isPending || !b.displayName}>{submitLabel}</button>
       </div>
       <div><p className="label text-center">Así lo ven tus clientes</p><PhonePreview b={b} /></div>
@@ -94,7 +107,8 @@ export function BrandForm({ onSaved, submitLabel = "Guardar marca" }: { onSaved?
 
 /** Estilos de la tipografía propia de la marca (por ejemplo RavenHell Medium, Bold y Black).
  * Se guardan en el servidor, no en el código. Al subir, el grosor se lee del archivo; se puede cambiar a mano. */
-function FontList({ fonts, onChange }: { fonts: BrandFont[]; onChange: (f: BrandFont[]) => void }) {
+function FontList({ kind, fonts, onChange, onMove }: { kind: "display" | "serif"; fonts: BrandFont[]; onChange: (f: BrandFont[]) => void; onMove?: (f: BrandFont) => void }) {
+  const serif = kind === "serif";
   const base = useApiBase();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -124,24 +138,27 @@ function FontList({ fonts, onChange }: { fonts: BrandFont[]; onChange: (f: Brand
     <div className="space-y-2">
       {fonts.map((f, i) => (
         <div key={f.url} className="flex items-center gap-3 rounded-2xl p-2 shadow-[0_0_0_1px_var(--border)]">
-          <FontSample url={f.url} />
+          <FontSample url={f.url} serif={serif} />
           <select className="input h-10 w-auto flex-1" aria-label="Grosor" value={f.weight} onChange={(e) => set(i, { weight: Number(e.target.value) })}>
             {Object.entries(FONT_WEIGHTS).map(([w, n]) => <option key={w} value={w}>{n} ({w})</option>)}
           </select>
           <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={f.italic} onChange={(e) => set(i, { italic: e.target.checked })} /> Cursiva</label>
+          {onMove && <button type="button" className="rounded-full px-2 py-1 text-xs text-muted hover:bg-soft" onClick={() => onMove(f)} title={serif ? "Mover a la letra principal" : "Mover a la letra secundaria"}>{serif ? "A principal" : "A secundaria"}</button>}
           <button type="button" className="rounded-full p-1.5 hover:bg-soft" onClick={() => onChange(fonts.filter((_, j) => j !== i))} aria-label="Quitar este estilo"><X size={14} /></button>
         </div>
       ))}
-      {!fonts.length && <p className="rounded-2xl bg-soft p-3 text-xs text-muted">Sin tipografía propia: la carta usa una letra de respaldo.</p>}
+      {!fonts.length && <p className="rounded-2xl bg-soft p-3 text-xs text-muted">{serif ? "Sin archivos propios: la carta usa Cormorant, que ya viene incluida." : "Sin tipografía propia: la carta usa una letra de respaldo."}</p>}
       <button type="button" className="btn btn-secondary btn-sm" disabled={busy || fonts.length >= 8} onClick={() => input.current?.click()}>{busy ? <Spinner /> : <Type size={14} />} {fonts.length ? "Agregar más estilos" : "Subir tipografía"}</button>
-      <p className="hint">Puedes elegir varios archivos a la vez (por ejemplo Medium, Bold y Black). TTF, OTF, WOFF o WOFF2 de hasta 2 MB cada uno; máximo 8. Los nombres de los platos usan la Negrita (700) y el nombre grande del encabezado la Black (900); si falta alguno se usa el más cercano.</p>
+      <p className="hint">{serif
+        ? "Se usa en las frases en cursiva, las descripciones y los ingredientes. Sube la versión cursiva (Italic) para las frases; si solo subes la normal, las frases siguen con la cursiva incluida. TTF, OTF, WOFF o WOFF2 de hasta 2 MB cada uno; máximo 8."
+        : "Puedes elegir varios archivos a la vez (por ejemplo Medium, Bold y Black). TTF, OTF, WOFF o WOFF2 de hasta 2 MB cada uno; máximo 8. Los nombres de los platos usan la Negrita (700) y el nombre grande del encabezado la Black (900); si falta alguno se usa el más cercano."}</p>
       <input ref={input} type="file" multiple accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" className="hidden" onChange={(e) => e.target.files?.length && upload([...e.target.files])} />
     </div>
   );
 }
 
-/** Muestra "Ceviches" con la tipografía subida. */
-function FontSample({ url }: { url: string }) {
+/** Muestra "Ceviches" (o "Mariscos" en la secundaria) con la tipografía subida. */
+function FontSample({ url, serif }: { url: string; serif?: boolean }) {
   const [family, setFamily] = useState<string | null>(null);
   useEffect(() => {
     if (typeof FontFace === "undefined") return;
@@ -150,5 +167,5 @@ function FontSample({ url }: { url: string }) {
     face.load().then((f) => { document.fonts.add(f); setFamily(name); }).catch(() => setFamily(null));
     return () => { document.fonts.delete(face); };
   }, [url]);
-  return <span className="grid h-10 w-32 shrink-0 place-items-center overflow-hidden rounded-xl bg-soft px-2 text-lg uppercase leading-none" style={{ fontFamily: family ? `"${family}"` : undefined }}>Ceviches</span>;
+  return <span className={`grid h-10 w-32 shrink-0 place-items-center overflow-hidden rounded-xl bg-soft px-2 text-lg leading-none ${serif ? "" : "uppercase"}`} style={{ fontFamily: family ? `"${family}"` : undefined }}>{serif ? "Mariscos" : "Ceviches"}</span>;
 }

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Check, ChefHat, Copy, LifeBuoy, Minus, Pencil, Play, Plus, Receipt, ShoppingBag, Star, Trophy, Users, UtensilsCrossed, X } from "lucide-react";
+import { Bell, Check, ChefHat, Copy, Heart, LifeBuoy, RotateCcw, Search, Wifi, Minus, Pencil, Play, Plus, Receipt, ShoppingBag, Star, Trophy, Users, UtensilsCrossed, X } from "lucide-react";
 import { request } from "@/lib/client";
 import { money } from "@/lib/format";
 import { ALLERGEN, ORDER_STATUS } from "@/i18n/es";
@@ -8,18 +8,19 @@ import { THEMES } from "./BrandForm";
 import { lineUnit, type CartLine, type MenuProduct } from "./OrderBuilder";
 import { toast } from "./ui/toast";
 import { PayDone, PayFlow, PayWaiting, type MyPayment, type PayAccount } from "./PayFlow";
+import { BottomNav, DishViewer, SearchOverlay, useFavorites, WifiBox, type NavTab } from "./CartaParts";
 
 type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
 type PM = { kind: string; label: string; details: string | null; url: string | null; imageUrl: string | null };
 type Account = PayAccount & { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null; dinerName?: string | null }[] }[]; payStatus: string | null };
 /** Línea del pedido compartido de la mesa (vive en el servidor: todos los celulares de la mesa ven lo mismo). */
 /** Avance de un pedido de la mesa: 0 Enviado · 1 Aceptado · 2 Preparando · 3 Listo · 4 Entregado (-1 cancelado). */
-type Tracked = { id: string; number: number; stage: number; times: { sent: string; accepted: string | null; preparing: string | null; ready: string | null }; items: { name: string; qty: number; variantName: string | null; dinerName: string | null }[] };
+type Tracked = { id: string; number: number; stage: number; times: { sent: string; accepted: string | null; preparing: string | null; ready: string | null }; items: { productId?: string | null; name: string; qty: number; variantName: string | null; dinerName: string | null }[] };
 /** Llamado al mesero que todavía no se atiende */
 type OpenCall = { reason: string; createdAt: string };
 type SharedLine = { id: string; productId: string; variantId: string | null; modifierIds: string[]; qty: number; notes: string | null; dinerName: string | null };
 export type TableView = {
-  table: { number: number; status: string; closed?: boolean }; brand: Brand; canOrder: boolean; paymentMethods: PM[]; account: Account;
+  table: { number: number; status: string; closed?: boolean; zone?: string | null }; wifi?: { name: string; password: string | null } | null; brand: Brand; canOrder: boolean; paymentMethods: PM[]; account: Account;
   menu: { categories: { id: string; name: string }[]; products: MenuProduct[]; topProductIds: string[] };
   trivia: { id: string; prizePoints: number; questions: { id: string; question: string; options: string[] }[] } | null;
   loyalty: { orgSlug: string } | null;
@@ -215,7 +216,10 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const [cat, setCat] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [picking, setPicking] = useState<MenuProduct | null>(null);
-  const [detail, setDetail] = useState<MenuProduct | null>(null);
+  // Plato abierto a pantalla completa y la lista por la que se desliza (su categoría, lo más pedido, favoritos o la búsqueda)
+  const [viewer, setViewer] = useState<{ ids: string[]; i: number } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const { favs, toggle: toggleFav } = useFavorites();
   const [rated, setRated] = useState<string[]>([]);
   // Pedido compartido de la mesa
   const [shared, setShared] = useState<SharedLine[]>((data as TableView).cart ?? []);
@@ -230,13 +234,16 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const device = useRef("");
   const lastStages = useRef<Map<string, number> | null>(null);
   const [pick, setPick] = useState<{ variantId: string | null; modifierIds: string[] }>({ variantId: null, modifierIds: [] });
-  const [sheet, setSheet] = useState<null | "cart" | "account" | "pay" | "review" | "done" | "orders" | "waiter">(null);
+  const [sheet, setSheet] = useState<null | "cart" | "account" | "pay" | "review" | "done" | "orders" | "waiter" | "wifi">(null);
   const [busy, setBusy] = useState(false);
   const [customer, setCustomer] = useState({ channel: "delivery", customerName: "", customerPhone: "", address: "", notes: "" });
   const [doneNumber, setDoneNumber] = useState<number | null>(null);
   const [review, setReview] = useState({ rating: 0, comment: "" });
   const [cardId, setCardId] = useState("");
   const byId = useMemo(() => new Map(menu.products.map((p) => [p.id, p])), [menu.products]);
+  const detail = viewer ? byId.get(viewer.ids[viewer.i]) ?? null : null;
+  const openDish = (p: MenuProduct, list: MenuProduct[] = [p]) => { const ids = list.map((x) => x.id); setViewer({ ids, i: Math.max(0, ids.indexOf(p.id)) }); };
+  const setDetail = (p: MenuProduct | null) => setViewer(p ? { ids: [p.id], i: 0 } : null);
   // El pedido más reciente que aún no llega a la mesa (se muestra en la barra de abajo)
   const active = mode === "table" ? [...tracking].reverse().find((o) => o.stage >= 0 && o.stage < 4) : undefined;
   const lines: { productId: string; variantId: string | null; modifierIds: string[]; qty: number }[] = mode === "table" ? shared.filter((l) => byId.has(l.productId)) : cart;
@@ -345,8 +352,24 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
     setDoneNumber(o.number); setCart([]); setSheet("done");
   });
 
-  const Product = ({ p }: { p: MenuProduct }) => (
-    <div role="button" tabIndex={0} onClick={() => setDetail(p)} onKeyDown={(e) => e.key === "Enter" && setDetail(p)} className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl p-2.5 text-left ${p.isAvailable ? "" : "opacity-50"}`} style={{ background: "rgba(127,127,127,.08)" }}>
+  const favList = favs.map((id) => byId.get(id)).filter((p): p is MenuProduct => !!p);
+  // "Pedir otra vez": lo que ya se pidió en esta mesa, sin repetir, con quién lo pidió
+  const again = (() => {
+    const seen = new Map<string, string | null>();
+    for (const o of [...tracking].reverse()) if (o.stage >= 0) for (const i of o.items) if (i.productId && !seen.has(i.productId)) seen.set(i.productId, i.dinerName);
+    return [...seen].map(([id, who]) => ({ p: byId.get(id), who })).filter((x): x is { p: MenuProduct; who: string | null } => !!x.p && x.p.isAvailable).slice(0, 6);
+  })();
+  const navActive: NavTab = searching ? "search" : sheet === "orders" ? "orders" : sheet === "waiter" ? "waiter" : sheet === "account" || sheet === "pay" || sheet === "review" ? "account" : "home";
+  const onTab = (t: NavTab) => {
+    setViewer(null);
+    setSearching(t === "search");
+    setSheet(t === "orders" ? "orders" : t === "waiter" ? "waiter" : t === "account" ? "account" : null);
+    if (t === "home") window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const catName = (id: string | null) => menu.categories.find((c) => c.id === id)?.name ?? null;
+
+  const Product = ({ p, list }: { p: MenuProduct; list?: MenuProduct[] }) => (
+    <div role="button" tabIndex={0} onClick={() => openDish(p, list)} onKeyDown={(e) => e.key === "Enter" && openDish(p, list)} className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl p-2.5 text-left ${p.isAvailable ? "" : "opacity-50"}`} style={{ background: "rgba(127,127,127,.08)" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {p.photoUrl ? <img src={p.photoUrl} alt="" className={`size-20 shrink-0 object-cover ${brand.theme === "plato" ? "rounded-full" : "rounded-xl"}`} /> : null}
       <span className="min-w-0 flex-1">
@@ -372,10 +395,17 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   );
 
   return (
-    <div className="min-h-screen pb-28" style={{ background: theme.bg, color: theme.fg }}>
-      <div className="mx-auto max-w-md">
+    <div className={`min-h-screen ${tv ? "pb-52" : "pb-28"}`} style={{ background: theme.bg, color: theme.fg }}>
+      <div className="relative mx-auto max-w-md">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {brand.coverUrl ? <img src={brand.coverUrl} alt="" className="h-40 w-full object-cover" /> : <div className="h-28" style={{ background: brand.primaryColor }} />}
+        <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3">
+          {tv ? <button type="button" onClick={() => tv.wifi && setSheet("wifi")} disabled={!tv.wifi} aria-label={tv.wifi ? "Ver el WiFi de la mesa" : undefined}
+            className="inline-flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-xs font-medium text-white backdrop-blur">
+            {tv.wifi && <Wifi size={14} />} Mesa {tv.table.number}{tv.table.zone ? ` · ${tv.table.zone}` : ""}
+          </button> : <span />}
+          <button type="button" aria-label="Buscar en la carta" onClick={() => setSearching(true)} className="grid size-9 place-items-center rounded-full bg-black/45 text-white backdrop-blur"><Search size={17} /></button>
+        </div>
         <div className="-mt-8 px-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {brand.logoUrl ? <img src={brand.logoUrl} alt={brand.name} className="size-16 rounded-2xl border-4 border-white object-cover" /> : <div className="grid size-16 place-items-center rounded-2xl border-4 border-white text-lg font-bold text-white" style={{ background: brand.primaryColor }}>{brand.name.slice(0, 2).toUpperCase()}</div>}
@@ -386,11 +416,17 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
           {tv?.table.closed && brand.isOpen ? <p className="mt-3 rounded-xl bg-black/5 px-3 py-2 text-sm">Tu mesa aún no está abierta. Pide a tu mesero que la abra para ordenar desde aquí. Mientras, puedes ver la carta o llamarlo.</p> : !canOrder && <p className="mt-3 rounded-xl bg-black/5 px-3 py-2 text-sm">En este momento no estamos recibiendo pedidos. Puedes ver la carta.</p>}
           {mode === "delivery" && (data as DeliveryView).delivery.hours && <p className="mt-2 text-xs opacity-70">Horario: {(data as DeliveryView).delivery.hours}{(data as DeliveryView).delivery.zones ? ` · Zonas: ${(data as DeliveryView).delivery.zones}` : ""}</p>}
 
-          {tv && (
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button onClick={() => setSheet("waiter")} className="flex items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 py-2.5 text-sm font-medium text-ink shadow-sm"><Bell size={16} /> Llamar al mesero</button>
-              <button onClick={() => setSheet("account")} className="flex items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 py-2.5 text-sm font-medium text-ink shadow-sm"><Receipt size={16} /> Mi cuenta {acct?.remaining ? `· ${cur(acct.remaining)}` : ""}</button>
-            </div>
+          {tv && calls.length > 0 && (
+            <button onClick={() => setSheet("waiter")} className="mt-3 flex w-full items-center gap-3 rounded-2xl bg-amber-50 px-4 py-2.5 text-left text-sm text-amber-900 ring-1 ring-amber-200">
+              <Bell size={16} className="shrink-0 animate-pulse" />
+              <span className="min-w-0 flex-1 truncate">Avisamos al mesero · {callLabel(calls[0].reason)}{calls.length > 1 ? ` y ${calls.length - 1} más` : ""}</span>
+              <b className="font-mono"><Since from={calls[0].createdAt} /></b>
+            </button>
+          )}
+          {tv && acct && acct.remaining > 0 && (
+            <button onClick={() => setSheet("account")} className="mt-3 flex w-full items-center justify-between rounded-2xl bg-white/80 px-4 py-2.5 text-sm text-ink shadow-sm">
+              <span className="inline-flex items-center gap-2"><Receipt size={16} /> Cuenta de la mesa</span><b>{cur(acct.remaining)}</b>
+            </button>
           )}
           {tv?.trivia && <div className="mt-4"><Trivia api={api} trivia={tv.trivia} /></div>}
 
@@ -398,23 +434,43 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
             <button onClick={() => setCat(null)} className="shrink-0 rounded-full px-3 py-1.5 text-sm" style={!cat ? { background: brand.primaryColor, color: "white" } : { background: "rgba(127,127,127,.15)" }}>Todos</button>
             {menu.categories.map((c) => <button key={c.id} onClick={() => setCat(c.id)} className="shrink-0 rounded-full px-3 py-1.5 text-sm" style={cat === c.id ? { background: brand.primaryColor, color: "white" } : { background: "rgba(127,127,127,.15)" }}>{c.name}</button>)}
           </div>
-          {!cat && top.length > 0 && <><p className="mb-2 mt-4 text-xs font-bold tracking-wider opacity-70">LO MÁS PEDIDO</p><div className="space-y-2">{top.map((p) => <Product key={p.id} p={p} />)}</div></>}
+          {!cat && top.length > 0 && <>
+            <p className="mb-2 mt-4 text-xs font-bold tracking-wider opacity-70">LO MÁS PEDIDO</p>
+            <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1">{top.map((p) => (
+              <div key={p.id} role="button" tabIndex={0} onClick={() => openDish(p, top)} onKeyDown={(e) => e.key === "Enter" && openDish(p, top)}
+                className="relative h-52 w-40 shrink-0 cursor-pointer snap-start overflow-hidden rounded-2xl text-white" style={{ background: brand.primaryColor }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {p.photoUrl && <img src={p.photoUrl} alt="" className="absolute inset-0 size-full object-cover" />}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 p-3 pr-12"><p className="font-semibold leading-tight">{p.name}</p><p className="text-sm font-semibold opacity-90">{cur(p.price)}</p></div>
+                {canOrder && <button type="button" aria-label={`Agregar ${p.name}`} onClick={(e) => { e.stopPropagation(); tap(p); }} className="absolute bottom-3 right-3 grid size-8 place-items-center rounded-full text-white" style={{ background: brand.primaryColor }}><Plus size={16} /></button>}
+              </div>
+            ))}</div>
+          </>}
+          {!cat && tv && again.length > 0 && <>
+            <p className="mb-2 mt-5 flex items-center gap-1.5 text-xs font-bold tracking-wider opacity-70"><RotateCcw size={13} /> PEDIR OTRA VEZ</p>
+            <div className="space-y-2">{again.map(({ p, who }) => (
+              <div key={p.id} className="flex items-center gap-3 rounded-2xl p-2.5" style={{ background: "rgba(127,127,127,.08)" }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {p.photoUrl ? <img src={p.photoUrl} alt="" className="size-12 shrink-0 rounded-xl object-cover" /> : null}
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{p.name}</span><span className="block text-xs opacity-70">{who ? `Lo pidió ${who}` : "Ya lo pidieron en tu mesa"} · {cur(p.price)}</span></span>
+                {canOrder && <button type="button" onClick={() => tap(p)} className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold text-white" style={{ background: brand.primaryColor }}>Pedir otra vez</button>}
+              </div>
+            ))}</div>
+          </>}
+          {!cat && favList.length > 0 && <>
+            <p className="mb-2 mt-5 flex items-center gap-1.5 text-xs font-bold tracking-wider opacity-70"><Heart size={13} /> TUS FAVORITOS</p>
+            <div className="space-y-2">{favList.map((p) => <Product key={p.id} p={p} list={favList} />)}</div>
+          </>}
           {menu.categories.filter((c) => !cat || c.id === cat).map((c) => {
             const ps = visible.filter((p) => p.categoryId === c.id);
-            return ps.length ? <section key={c.id}><p className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider opacity-70">{c.name}</p><div className="space-y-2">{ps.map((p) => <Product key={p.id} p={p} />)}</div></section> : null;
+            return ps.length ? <section key={c.id}><p className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider opacity-70">{c.name}</p><div className="space-y-2">{ps.map((p) => <Product key={p.id} p={p} list={ps} />)}</div></section> : null;
           })}
         </div>
       </div>
 
-      {(count > 0 || active || calls.length > 0) && (
-        <div className="fixed inset-x-0 bottom-0 z-20 space-y-2 p-4">
-          {calls.length > 0 && (
-            <button onClick={() => setSheet("waiter")} className="mx-auto flex w-full max-w-md items-center gap-3 rounded-2xl bg-white px-4 py-3 text-left text-sm text-ink shadow-xl ring-1 ring-black/5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-700"><Bell size={18} className="animate-pulse" /></span>
-              <span className="min-w-0 flex-1"><b>Avisamos al mesero</b><span className="block truncate text-xs text-muted">{callLabel(calls[0].reason)}{calls.length > 1 ? ` y ${calls.length - 1} más` : ""}</span></span>
-              <span className="text-sm font-semibold text-amber-700"><Since from={calls[0].createdAt} /></span>
-            </button>
-          )}
+      {(count > 0 || active) && (
+        <div className={`fixed inset-x-0 z-20 space-y-2 px-4 ${tv ? "bottom-[calc(max(env(safe-area-inset-bottom),0.75rem)+4.75rem)]" : "bottom-0 py-4"}`}>
           {active && (
             <button onClick={() => setSheet("orders")} className="mx-auto flex w-full max-w-md items-center gap-3 rounded-2xl bg-white px-4 py-3 text-left text-sm text-ink shadow-xl ring-1 ring-black/5">
               <span className="grid size-9 shrink-0 place-items-center rounded-full text-white" style={{ background: brand.primaryColor }}><ChefHat size={18} /></span>
@@ -430,21 +486,16 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
         </div>
       )}
 
-      {detail && (
-        <Sheet title={detail.name} onClose={() => setDetail(null)}>
-          {detail.videoUrl ? (
-            <video src={detail.videoUrl} poster={detail.photoUrl ?? undefined} className="mb-3 max-h-[55vh] w-full rounded-2xl bg-black object-contain" autoPlay muted loop playsInline controls />
-          ) : detail.photoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={detail.photoUrl} alt="" className="mb-3 max-h-[45vh] w-full rounded-2xl object-cover" />
-          ) : null}
+      {detail && viewer && (
+        <DishViewer list={viewer.ids.map((id) => byId.get(id)).filter((x): x is MenuProduct => !!x)} index={viewer.i} onIndex={(i) => setViewer({ ...viewer, i })} onClose={() => setViewer(null)}
+          category={catName(detail.categoryId)} color={brand.primaryColor} canAdd={canOrder} onAdd={(x) => tap(x)} fav={favs.includes(detail.id)} onFav={() => toggleFav(detail.id)}
+          price={(x) => (x.isAvailable ? cur(x.price) : "Agotado")}>
           <p className="text-lg font-semibold">{detail.isAvailable ? cur(detail.price) : "Agotado"} {detail.compareAtPrice ? <s className="ml-1 text-sm text-muted">{cur(detail.compareAtPrice)}</s> : null} {detail.spicyLevel ? "🌶".repeat(detail.spicyLevel) : ""}</p>
           {detail.rating && <p className="mt-1 flex items-center gap-2 text-sm"><Stars value={detail.rating.avg} size={14} /> <span className="font-medium">{detail.rating.avg.toFixed(1)}</span> <span className="text-muted">· {detail.rating.count} {detail.rating.count === 1 ? "reseña" : "reseñas"}</span></p>}
           {detail.description && <p className="mt-2 text-sm text-muted">{detail.description}</p>}
           {!!detail.ingredients?.length && <><p className="label mt-4">Ingredientes</p><div className="flex flex-wrap gap-1.5">{detail.ingredients.map((i) => <span key={i} className="chip bg-soft py-1">{i}</span>)}</div></>}
           {!!detail.allergens?.length && <p className="mt-3 text-xs text-muted">Contiene: {detail.allergens.map((a) => ALLERGEN[a] ?? a).join(", ")}</p>}
-          {detail.isAvailable && canOrder && <button className="btn btn-primary mt-4 w-full" onClick={() => { const p = detail; setDetail(null); tap(p); }}><Plus size={16} /> Agregar · {cur(detail.price)}</button>}
-          {tv?.reviewableProductIds?.includes(detail.id) && !rated.includes(detail.id) && <RateProduct api={api} productId={detail.id} onDone={() => { setRated([...rated, detail.id]); setDetail(null); reload(); }} />}
+          {tv?.reviewableProductIds?.includes(detail.id) && !rated.includes(detail.id) && <RateProduct api={api} productId={detail.id} onDone={() => { setRated([...rated, detail.id]); reload(); }} />}
           {!!detail.rating?.recent.length && (
             <div className="mt-4">
               <p className="label">Lo que dicen otros comensales</p>
@@ -456,8 +507,12 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
               ))}</div>
             </div>
           )}
-        </Sheet>
+        </DishViewer>
       )}
+
+      {searching && <SearchOverlay products={menu.products} categories={menu.categories} theme={theme} onClose={() => setSearching(false)} render={(p, list) => <Product key={p.id} p={p} list={list} />} />}
+      {tv && <BottomNav active={navActive} color={brand.primaryColor} onTab={onTab} badges={{ orders: !!active, waiter: calls.length > 0, account: !!acct && acct.remaining > 0 }} />}
+      {sheet === "wifi" && tv?.wifi && <Sheet title="WiFi de la mesa" onClose={() => setSheet(null)}><WifiBox name={tv.wifi.name} password={tv.wifi.password} /></Sheet>}
 
       {picking && (
         <Sheet title={picking.name} onClose={() => setPicking(null)}>

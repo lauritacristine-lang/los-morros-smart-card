@@ -53,3 +53,10 @@ El servidor (SiteGround, GitHub) puede correr en UTC. Si "hoy" se calcula con su
 - La propina se guarda aparte (`payments.tip`): no cuenta como venta en reportes, pero sí entra al "Debe haber" de la caja si es en efectivo.
 - Caja: entradas y salidas de efectivo (`cash_movements`), conteo de pagos por método y desglose de "Debe haber".
 - Diferencias deliberadas con DeepPilot: al quedar la cuenta en cero se cierra el "Pide la cuenta", y al liberar una mesa se cierran sus llamados abiertos.
+
+## D31 — Carta del QR con barra de abajo, buscador, favoritos y plato a pantalla completa
+- Barra fija abajo con Inicio, Buscar, Pedidos, Mesero y Cuenta (solo en la carta de mesa). El aviso al mesero pasa arriba, debajo del nombre, para no tapar la carta.
+- El WiFi sale de la zona de la mesa (ya se editaba en Mesas): la etiqueta "Mesa 3 · Terraza" lo abre y deja copiar la clave. No se agregó un WiFi general en Ajustes.
+- Favoritos por celular, guardados en el navegador: no piden cuenta ni datos.
+- "Pedir otra vez" usa lo que ya se pidió en la mesa durante la visita, con quién lo pidió.
+- El plato se abre a pantalla completa y se desliza entre los de la misma lista (su categoría, lo más pedido, favoritos o la búsqueda).

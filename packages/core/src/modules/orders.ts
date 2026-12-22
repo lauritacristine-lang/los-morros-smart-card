@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, max, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, max, ne, sql } from "drizzle-orm";
 import {
   barTabs,
   diningTables, ingredients, menuCategories, orderItems, orders, orderStatusHistory, productModifiers, products,
@@ -254,7 +254,7 @@ export async function orderStats(ctx: TenantContext) {
   assertCan(ctx, "orders:read");
   const [d0, d1] = await Promise.all([startOfDay(ctx), startOfDay(ctx, -1)]);
   const today = await ctx.db.select().from(orders).where(and(inBranch(ctx, orders), gte(orders.createdAt, d0), ne(orders.status, "cancelled")));
-  const yest = await ctx.db.select().from(orders).where(and(inBranch(ctx, orders), gte(orders.createdAt, d1), sql`${orders.createdAt} < ${d0}`, ne(orders.status, "cancelled")));
+  const yest = await ctx.db.select().from(orders).where(and(inBranch(ctx, orders), gte(orders.createdAt, d1), lt(orders.createdAt, d0), ne(orders.status, "cancelled")));
   const sales = (l: typeof today) => fromCents(l.filter((o) => o.payStatus === "paid").reduce((a, o) => a + toCents(o.total), 0));
   return {
     ordersToday: today.length,

@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   branches, diningTables, menuCategories, orderItems, orders, organizations, paymentMethods, productModifiers, products,
-  productVariants, qrCodes, reviews, tableGuests, waiterCalls, type DB,
+  productVariants, qrCodes, reviews, tableGuests, waiterCalls, zones, type DB,
 } from "@fro/db";
 import { AppError } from "../errors";
 import { emit, notify } from "../events";
@@ -116,8 +116,11 @@ export async function publicTable(db: DB, token: string, deviceId: string | null
   ]);
   const settings = await getBranchSettings(ctx);
   const tableClosed = settings.qrRequiresOpenTable && table.status === "free";
+  // La zona de la mesa da el nombre ("Mesa 3 · Terraza") y el WiFi que ve el comensal
+  const [zone] = table.zoneId ? await db.select().from(zones).where(eq(zones.id, table.zoneId)) : [];
   return {
-    table: { number: table.number, status: table.status, closed: tableClosed },
+    table: { number: table.number, status: table.status, closed: tableClosed, zone: zone?.name ?? null },
+    wifi: zone?.wifiName ? { name: zone.wifiName, password: zone.wifiPassword ?? null } : null,
     brand, menu, account, trivia, reviewableProductIds: reviewable, cart, tracking, calls, myPayments,
     paymentMethods: methods.map(({ kind, label, details, url, imageUrl }) => ({ kind, label, details, url, imageUrl })),
     canOrder: ctx.modules.includes("orders") && brand.isOpen && !tableClosed,
@@ -162,7 +165,7 @@ async function tableTracking(ctx: TenantContext, tableId: string) {
   return list.map((o) => ({
     id: o.id, number: o.number, stage: orderStage(o),
     times: { sent: o.createdAt, accepted: o.acceptedAt, preparing: o.startedAt, ready: o.readyAt },
-    items: items.filter((i) => i.orderId === o.id).map(({ name, qty, variantName, dinerName }) => ({ name, qty, variantName, dinerName })),
+    items: items.filter((i) => i.orderId === o.id).map(({ productId, name, qty, variantName, dinerName }) => ({ productId, name, qty, variantName, dinerName })),
   }));
 }
 

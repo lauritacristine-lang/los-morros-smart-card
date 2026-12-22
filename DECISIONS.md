@@ -66,3 +66,8 @@ El servidor (SiteGround, GitHub) puede correr en UTC. Si "hoy" se calcula con su
 - Paleta de sus archivos de marca (Perfil y Ancla): rojo #F12736, azul marino #07384C, crema #EAE3DD, blanco, amarillo #F5CC4D y vino #901430. Letras en color sólido, sin degradados.
 - Tipografía: RavenHell para nombres de platos y botones; Cormorant (libre, OFL) para títulos de sección, descripciones y precios. Precios enteros sin centavos, con línea de puntos, como en el menú impreso.
 - RavenHell es una fuente comercial y el repositorio es público: no se sube a Git. Cada restaurante sube su tipografía en Ajustes → Marca ("Subir tipografía", visible con el estilo Los Morros); se guarda en el servidor como las fotos (TTF, OTF, WOFF o WOFF2, máx. 2 MB, validada por sus bytes) y la carta la carga como letra de cartel. Sin tipografía subida se usa una letra de respaldo.
+
+## D33 — Video del plato como reel e Instagram de la marca
+- El video del plato se ve dentro de la carta, a pantalla completa, como un reel: empieza sin sonido (los navegadores no permiten otra cosa), se toca para pausar, tiene barra de avance y botón de bocina; el sonido se mantiene al deslizar a otro plato. El cliente no sale de la carta en medio del pedido.
+- Instagram del restaurante en Ajustes → Marca (solo enlaces https://instagram.com/perfil). La carta lo muestra como ícono en el encabezado y como tarjeta "Síguenos / Más videos en Instagram" en la ficha del plato. No se incrusta Instagram en la carta.
+- La ficha del plato muestra los ingredientes como etiquetas. Texto corrido en gris azulado #4A5F69; nombres en azul marino.

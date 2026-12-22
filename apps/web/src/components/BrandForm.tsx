@@ -19,7 +19,7 @@ export const THEMES: Record<string, { label: string; desc: string; bg: string; f
   morros: { label: "Los Morros", desc: "Marisquería: crema, rojo y azul marino, letra de cartel y cursiva Cormorant.", bg: "#ebe3dc", fg: "#1c1714" },
 };
 
-type Brand = { displayName: string; primaryColor: string; secondaryColor: string | null; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; welcomeMessage: string | null; menuTheme: string };
+type Brand = { displayName: string; primaryColor: string; secondaryColor: string | null; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; instagramUrl?: string | null; welcomeMessage: string | null; menuTheme: string };
 
 export function PhonePreview({ b }: { b: Brand }) {
   const t = THEMES[b.menuTheme] ?? THEMES.crema;
@@ -52,7 +52,7 @@ export function BrandForm({ onSaved, submitLabel = "Guardar marca" }: { onSaved?
   const { data } = useApi<Brand | null>("branding");
   const [b, setB] = useState<Brand>({ displayName: "", primaryColor: "#0F766E", secondaryColor: null, logoUrl: null, coverUrl: null, welcomeMessage: "", menuTheme: "crema" });
   useEffect(() => { if (data) setB({ ...data, welcomeMessage: data.welcomeMessage ?? "" }); }, [data]);
-  const save = useAction(() => ["PUT", "branding", { ...b, secondaryColor: b.secondaryColor || null, welcomeMessage: b.welcomeMessage || null }], { success: "Marca guardada", onSuccess: () => onSaved?.() });
+  const save = useAction(() => ["PUT", "branding", { ...b, secondaryColor: b.secondaryColor || null, welcomeMessage: b.welcomeMessage || null, instagramUrl: b.instagramUrl?.trim() || null }], { success: "Marca guardada", onSuccess: () => onSaved?.() });
   return (
     <form className="grid gap-6 lg:grid-cols-[1fr_300px]" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
       <div className="space-y-4">
@@ -63,6 +63,7 @@ export function BrandForm({ onSaved, submitLabel = "Guardar marca" }: { onSaved?
         </div>
         <div><span className="label">Logo (cuadrado)</span><ImageUpload value={b.logoUrl} onChange={(logoUrl) => setB({ ...b, logoUrl })} label="Subir logo" /></div>
         <div><span className="label">Foto de portada (horizontal)</span><ImageUpload square={false} value={b.coverUrl} onChange={(coverUrl) => setB({ ...b, coverUrl })} label="Subir portada" /></div>
+        <Field label="Instagram" hint="Opcional. Enlace del perfil; la carta lo muestra para que te sigan."><input className="input" type="url" inputMode="url" maxLength={80} placeholder="https://www.instagram.com/turestaurante" value={b.instagramUrl ?? ""} onChange={(e) => setB({ ...b, instagramUrl: e.target.value })} /></Field>
         <Field label="Mensaje de bienvenida"><textarea className="input" maxLength={300} value={b.welcomeMessage ?? ""} onChange={(e) => setB({ ...b, welcomeMessage: e.target.value })} /></Field>
         <fieldset>
           <legend className="label">Estilo de la carta</legend>

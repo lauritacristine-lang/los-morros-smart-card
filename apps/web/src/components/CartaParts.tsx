@@ -1,7 +1,7 @@
 "use client";
 /** Piezas de la carta del QR: barra de abajo, buscador, plato a pantalla completa, favoritos y WiFi. */
 import { useEffect, useRef, useState } from "react";
-import { Bell, ChevronDown, ChevronLeft, ChevronRight, Copy, Heart, Home, Plus, Receipt, ScrollText, Search, X } from "lucide-react";
+import { Bell, ChevronDown, ChevronLeft, ChevronRight, Copy, Heart, Home, Play, Plus, Receipt, ScrollText, Search, Volume2, VolumeX, X } from "lucide-react";
 import type { MenuProduct } from "./OrderBuilder";
 import { toast } from "./ui/toast";
 
@@ -107,7 +107,16 @@ export function DishViewer({ list, index, onIndex, onClose, category, color, pri
   const touch = useRef<{ x: number; y: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const details = useRef<HTMLDivElement>(null);
-  const go = (d: number) => { const i = index + d; if (i >= 0 && i < list.length) { onIndex(i); scroller.current?.scrollTo({ top: 0 }); } };
+  const video = useRef<HTMLVideoElement>(null);
+  // Video del plato como un reel: empieza sin sonido (los navegadores no dejan otra cosa), se toca para pausar
+  // y el botón de bocina activa el sonido, que se mantiene al deslizar a otro plato.
+  const [muted, setMuted] = useState(true);
+  const [paused, setPaused] = useState(false);
+  const [progress, setProgress] = useState(0);
+  // Al bajar a los detalles, la barra de arriba toma fondo para no encimarse con el nombre del plato
+  const [scrolled, setScrolled] = useState(false);
+  const go = (d: number) => { const i = index + d; if (i >= 0 && i < list.length) { onIndex(i); setPaused(false); setProgress(0); scroller.current?.scrollTo({ top: 0 }); } };
+  const togglePlay = () => { const v = video.current; if (!v) return; if (v.paused) { void v.play(); setPaused(false); } else { v.pause(); setPaused(true); } };
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); };
     window.addEventListener("keydown", key);
@@ -116,7 +125,7 @@ export function DishViewer({ list, index, onIndex, onClose, category, color, pri
   useEffect(() => { document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = ""; }; }, []);
   if (!p) return null;
   return (
-    <div ref={scroller} role="dialog" aria-label={p.name} className="fixed inset-0 z-30 overflow-y-auto bg-black text-white">
+    <div ref={scroller} role="dialog" aria-label={p.name} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 40)} className="fixed inset-0 z-30 overflow-y-auto bg-black text-white">
       <div className="relative h-[100dvh] overflow-hidden"
         onTouchStart={(e) => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
         onTouchEnd={(e) => {
@@ -125,18 +134,22 @@ export function DishViewer({ list, index, onIndex, onClose, category, color, pri
           const dx = e.changedTouches[0].clientX - t.x, dy = e.changedTouches[0].clientY - t.y;
           if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
         }}>
-        {p.videoUrl ? <video key={p.id} src={p.videoUrl} poster={p.photoUrl ?? undefined} className="absolute inset-0 size-full object-cover" autoPlay muted loop playsInline />
+        {p.videoUrl ? <video ref={video} key={p.id} src={p.videoUrl} poster={p.photoUrl ?? undefined} className="absolute inset-0 size-full object-cover" autoPlay muted={muted} loop playsInline
+            onClick={togglePlay} onTimeUpdate={(e) => { const v = e.currentTarget; if (v.duration) setProgress(v.currentTime / v.duration); }} />
           // eslint-disable-next-line @next/next/no-img-element
           : p.photoUrl ? <img key={p.id} src={p.photoUrl} alt="" className="absolute inset-0 size-full object-cover" />
           : <div className="absolute inset-0" style={{ background: `linear-gradient(160deg, ${color}, #0A0A0A)` }} />}
-        <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/60 to-transparent" />
-        <div className={`absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t ${morros ? "from-[#07384c]/95 via-[#07384c]/45" : "from-black/90 via-black/40"} to-transparent`} />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/60 to-transparent" />
+        {p.videoUrl && <div className="absolute inset-x-0 top-0 z-20 h-0.5 bg-white/25"><div className="h-full bg-white" style={{ width: `${progress * 100}%` }} /></div>}
+        <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t ${morros ? "from-[#07384c]/95 via-[#07384c]/45" : "from-black/90 via-black/40"} to-transparent`} />
+        {p.videoUrl && paused && <button type="button" aria-label="Reproducir video" onClick={togglePlay} className="absolute left-1/2 top-1/2 grid size-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/45 backdrop-blur"><Play size={30} className="ml-1 fill-current" /></button>}
 
-        <div className="fixed inset-x-0 top-0 z-10 mx-auto flex max-w-md items-center gap-3 p-4">
+        <div className={`fixed inset-x-0 top-0 z-10 transition-colors ${scrolled ? (morros ? "bg-[#07384c]/95 shadow-lg" : "bg-black/80 shadow-lg") : ""}`}><div className="mx-auto flex max-w-md items-center gap-3 p-4">
           <button type="button" aria-label="Cerrar" onClick={onClose} className="grid size-10 shrink-0 place-items-center rounded-full bg-black/40 backdrop-blur"><X size={20} /></button>
           <p className={`min-w-0 flex-1 truncate uppercase ${morros ? "m-display text-base" : "text-sm font-bold tracking-wider"}`}>{category ?? ""}</p>
           {list.length > 1 && <span className="rounded-full bg-black/40 px-2.5 py-1 text-xs font-semibold backdrop-blur">{index + 1} / {list.length}</span>}
-        </div>
+          {p.videoUrl && <button type="button" aria-label={muted ? "Activar sonido" : "Silenciar"} aria-pressed={!muted} onClick={() => setMuted(!muted)} className="grid size-10 shrink-0 place-items-center rounded-full bg-black/40 backdrop-blur">{muted ? <VolumeX size={19} /> : <Volume2 size={19} />}</button>}
+        </div></div>
 
         {list.length > 1 && <>
           <button type="button" aria-label="Plato anterior" disabled={index === 0} onClick={() => go(-1)} className="absolute left-3 top-1/2 hidden size-10 -translate-y-1/2 place-items-center rounded-full bg-black/40 backdrop-blur disabled:opacity-0 sm:grid"><ChevronLeft size={22} /></button>

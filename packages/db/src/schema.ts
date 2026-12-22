@@ -225,6 +225,10 @@ export const diningTables = pgTable(
     status: text("status").$type<TableStatus>().notNull().default("free"),
     waiterCallAt: ts("waiter_call_at"),
     lastActivityAt: ts("last_activity_at"),
+    /** Desde cuándo está ocupada (se borra al liberarla) */
+    occupiedAt: ts("occupied_at"),
+    /** Comensales corregidos a mano por el mesero; si es null se cuentan los celulares que abrieron el QR */
+    guestCount: integer("guest_count"),
     posX: integer("pos_x"),
     posY: integer("pos_y"),
   },
@@ -241,6 +245,18 @@ export const waiterCalls = pgTable("waiter_calls", {
   attendedAt: ts("attended_at"),
   attendedBy: uuid("attended_by"),
 });
+
+/** Celulares que abrieron la carta de la mesa en la visita actual: así se cuentan los comensales */
+export const tableGuests = pgTable(
+  "table_guests",
+  {
+    id: id(),
+    tableId: uuid("table_id").notNull().references(() => diningTables.id, { onDelete: "cascade" }),
+    deviceId: text("device_id").notNull(),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("table_guests_device").on(t.tableId, t.deviceId)],
+);
 
 export const qrCodes = pgTable("qr_codes", {
   id: id(),

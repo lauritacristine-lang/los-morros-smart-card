@@ -35,3 +35,13 @@ El comensal ve cada pedido de su mesa en 5 etapas: Enviado (`new`), Aceptado (`i
 
 ## D27 — Flujo de la comanda: Pedidos → Cocina
 El pedido del QR entra en **Pedidos › Recibidos**. El encargado lo revisa y toca **Enviar a cocina** (o lo rechaza con ✕). La **Cocina** solo ve lo enviado: **Por preparar** (botón *Marcar en cocina*), **En cocina** (botón *Listo*) y **Listo para servir**. El mesero lo marca entregado desde Pedidos. Pedidos tiene las columnas Recibidos, En preparación, En cocina, Listos para servir y Servidos; se agregó "Listos para servir" para que el mesero vea qué llevar. Un pedido recibido con más de 5 min sin enviarse se marca **Urgente**. Para que esto aplique, el ajuste "Aceptar pedidos automáticamente" debe estar apagado; encendido, el pedido salta directo a cocina.
+
+## D28 — Salón en vivo: motivos del llamado, Ayuda, tiempo en mesa y comensales
+- El comensal llama al mesero desde la hoja **"¿Qué necesitas?"** con 4 motivos: que venga el mesero, cubiertos o servilletas, la cuenta y necesito ayuda (`waiter_calls.reason`: call, cutlery, bill, help). Ve un contador hasta que lo atienden.
+- **Ayuda** no es un estado guardado de la mesa: se ve en rojo con "!" mientras la mesa tenga un llamado abierto que no sea la cuenta. Así no se pisa el estado real (Pidió, Comida lista…).
+- **Tiempo en mesa:** `dining_tables.occupied_at` se pone al ocupar la mesa y se borra al liberarla.
+- **Comensales:** cada celular que abre la carta de la mesa cuenta una vez (`table_guests`, por un id guardado en el celular). El mesero puede corregir el número (`guest_count`) o volver a contar por QR. Al liberar la mesa se reinicia.
+- No copiamos de DeepPilot que el contador de la mesa cuente desde el llamado y no desde que se sentaron: el plano muestra el contador del llamado y el detalle el tiempo en mesa.
+
+## D29 — Los días se cortan con la hora de la sucursal, no la del servidor
+El servidor (SiteGround, GitHub) puede correr en UTC. Si "hoy" se calcula con su reloj, en México todo lo de después de las 6 p. m. cae en el día siguiente. Reportes, Inicio (hoy vs ayer), cifras de Pedidos, "Avance de hoy" de Cocina y el filtro de cierres de caja usan `local-day.ts` con la zona horaria de la sucursal (Ajustes → País, moneda y formato).

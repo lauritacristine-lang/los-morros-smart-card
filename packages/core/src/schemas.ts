@@ -215,6 +215,11 @@ export const productReviewIn = z.object({
   authorName: z.string().trim().min(1, "Escribe tu nombre").max(40),
 });
 export const reviewHiddenIn = z.object({ hidden: z.boolean() });
+export const CALL_REASONS = ["call", "bill", "cutlery", "help"] as const;
+export type CallReason = (typeof CALL_REASONS)[number];
+export const callIn = z.object({ reason: z.enum(CALL_REASONS).default("call") });
+export const helloIn = z.object({ deviceId: z.string().trim().min(8).max(64) });
+export const guestCountIn = z.object({ guests: z.number().int().min(0).max(60).nullable() });
 export const claimPaidIn = z.object({ method: z.enum(PAYMENT_METHOD_KEYS) });
 
 export function parse<T extends z.ZodType>(schema: T, data: unknown): z.infer<T> {

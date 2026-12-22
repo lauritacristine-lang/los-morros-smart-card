@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   branches, diningTables, menuCategories, orderItems, orders, organizations, paymentMethods, productModifiers, products,
-  productVariants, qrCodes, reviews, waiterCalls, type DB,
+  productVariants, qrCodes, reviews, tableGuests, waiterCalls, type DB,
 } from "@fro/db";
 import { AppError } from "../errors";
 import { emit, notify } from "../events";
-import { claimPaidIn, parse, productReviewIn, reviewIn } from "../schemas";
+import { callIn, claimPaidIn, helloIn, parse, productReviewIn, reviewIn, type CallReason } from "../schemas";
 import { effective, inMenu, overridesFor } from "../menu-scope";
 import { enabledModules, inBranch, type TenantContext } from "../tenant";
 import { refreshTableStatus } from "./floor";
@@ -101,7 +101,7 @@ async function brandFor(ctx: TenantContext) {
 export async function publicTable(db: DB, token: string) {
   const { ctx, table, qr } = await byToken(db, token);
   await db.update(qrCodes).set({ scans: sql`${qrCodes.scans} + 1` }).where(eq(qrCodes.id, qr.id));
-  const [menu, brand, methods, account, trivia, reviewable, cart, tracking] = await Promise.all([
+  const [menu, brand, methods, account, trivia, reviewable, cart, tracking, calls] = await Promise.all([
     publicMenu(ctx), brandFor(ctx),
     db.select().from(paymentMethods).where(and(inBranch(ctx, paymentMethods), eq(paymentMethods.enabled, true))).orderBy(asc(paymentMethods.sort)),
     tableAccount(ctx, table.id),
@@ -109,12 +109,13 @@ export async function publicTable(db: DB, token: string) {
     reviewableProducts(ctx, table.id),
     tableCart.getCart(db, table),
     tableTracking(ctx, table.id),
+    openCalls(db, table.id),
   ]);
   const settings = await getBranchSettings(ctx);
   const tableClosed = settings.qrRequiresOpenTable && table.status === "free";
   return {
     table: { number: table.number, status: table.status, closed: tableClosed },
-    brand, menu, account, trivia, reviewableProductIds: reviewable, cart, tracking,
+    brand, menu, account, trivia, reviewableProductIds: reviewable, cart, tracking, calls,
     paymentMethods: methods.map(({ kind, label, details, url, imageUrl }) => ({ kind, label, details, url, imageUrl })),
     canOrder: ctx.modules.includes("orders") && brand.isOpen && !tableClosed,
     loyalty: ctx.modules.includes("loyalty") ? { orgSlug: ctx.organizationSlug } : null,
@@ -157,11 +158,25 @@ async function tableTracking(ctx: TenantContext, tableId: string) {
   }));
 }
 
-/** Lo que cada celular de la mesa consulta cada pocos segundos: pedido compartido y avance de los pedidos. */
+/** Llamados de la mesa que el mesero aún no atiende: el celular muestra cuánto lleva esperando. */
+async function openCalls(db: DB, tableId: string) {
+  return db.select({ reason: waiterCalls.reason, createdAt: waiterCalls.createdAt }).from(waiterCalls)
+    .where(and(eq(waiterCalls.tableId, tableId), isNull(waiterCalls.attendedAt))).orderBy(asc(waiterCalls.createdAt));
+}
+
+/** Lo que cada celular de la mesa consulta cada pocos segundos: pedido compartido, avance de los pedidos y llamados abiertos. */
 export async function publicLive(db: DB, token: string) {
   const { ctx, table } = await byToken(db, token);
-  const [cart, tracking] = await Promise.all([tableCart.getCart(db, table), tableTracking(ctx, table.id)]);
-  return { cart, tracking };
+  const [cart, tracking, calls] = await Promise.all([tableCart.getCart(db, table), tableTracking(ctx, table.id), openCalls(db, table.id)]);
+  return { cart, tracking, calls };
+}
+
+/** Cada celular que abre la carta de la mesa cuenta como un comensal (una vez por visita). */
+export async function publicHello(db: DB, token: string, input: unknown) {
+  const { table } = await byToken(db, token);
+  const { deviceId } = parse(helloIn, input);
+  await db.insert(tableGuests).values({ tableId: table.id, deviceId }).onConflictDoNothing();
+  return { ok: true };
 }
 
 export async function publicCreateOrder(db: DB, token: string, input: Record<string, unknown>) {
@@ -190,14 +205,17 @@ export async function publicCartSend(db: DB, token: string, input: unknown) {
   return tableCart.sendCart(ctx, table, input);
 }
 
-export async function publicCallWaiter(db: DB, token: string, reason: "call" | "bill" = "call") {
+const CALL_TEXT: Record<CallReason, string> = { call: "llama al mesero", bill: "pide la cuenta", cutlery: "pide cubiertos o servilletas", help: "necesita ayuda" };
+
+export async function publicCallWaiter(db: DB, token: string, input: unknown = {}) {
+  const { reason } = parse(callIn, input);
   const { ctx, table } = await byToken(db, token);
   return db.transaction(async (tx) => {
     const [pending] = await tx.select().from(waiterCalls).where(and(eq(waiterCalls.tableId, table.id), eq(waiterCalls.reason, reason), isNull(waiterCalls.attendedAt)));
     if (!pending) await tx.insert(waiterCalls).values({ organizationId: ctx.organizationId, branchId: ctx.branchId, tableId: table.id, reason });
     await tx.update(diningTables).set({ waiterCallAt: new Date(), lastActivityAt: new Date(), ...(reason === "bill" ? { status: "bill_requested" as const } : {}) }).where(eq(diningTables.id, table.id));
     if (reason === "bill") await refreshTableStatus(tx, ctx, table.id, { billRequested: true });
-    await notify(tx, ctx, "call", reason === "bill" ? `Mesa ${table.number} pide la cuenta` : `Mesa ${table.number} llama al mesero`, "salon");
+    await notify(tx, ctx, "call", `Mesa ${table.number} ${CALL_TEXT[reason]}`, "salon");
     return { ok: true };
   });
 }

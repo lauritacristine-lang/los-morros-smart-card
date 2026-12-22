@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, isNull, lte, ne } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lt, lte, ne } from "drizzle-orm";
 import { cashSessions, diningTables, orders, payments } from "@fro/db";
 import { AppError, notFound } from "../errors";
 import { audit, emit } from "../events";
@@ -8,7 +8,8 @@ import { closeCashIn, openCashIn, parse, paymentIn } from "../schemas";
 import { inBranch, scope, type TenantContext } from "../tenant";
 import { queueReceipt } from "./print";
 import { refreshTableStatus } from "./floor";
-import { checkPin } from "./settings";
+import { checkPin, getBranchSettings } from "./settings";
+import { addDays, dayStart, DEFAULT_TZ } from "../local-day";
 import { creditPaidOrder } from "./loyalty";
 
 export async function openSession(ctx: TenantContext) {
@@ -59,8 +60,9 @@ export async function cashHistory(ctx: TenantContext, range: { from?: string; to
   requireModule(ctx, "cash");
   assertCan(ctx, "cash:read");
   const cond = [inBranch(ctx, cashSessions), isNotNull(cashSessions.closedAt)];
-  if (range.from) cond.push(gte(cashSessions.closedAt, new Date(`${range.from}T00:00:00`)));
-  if (range.to) cond.push(lte(cashSessions.closedAt, new Date(`${range.to}T23:59:59`)));
+  const tz = (await getBranchSettings(ctx)).timezone || DEFAULT_TZ;
+  if (range.from) cond.push(gte(cashSessions.closedAt, dayStart(range.from, tz)));
+  if (range.to) cond.push(lt(cashSessions.closedAt, dayStart(addDays(range.to, 1), tz)));
   return ctx.db.select().from(cashSessions).where(and(...cond)).orderBy(desc(cashSessions.closedAt)).limit(100);
 }
 

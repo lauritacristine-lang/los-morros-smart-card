@@ -8,20 +8,24 @@ import { assertCan, requireModule } from "../permissions";
 import { parse, reportQueryIn } from "../schemas";
 import type { TenantContext } from "../tenant";
 import { getBranchSettings } from "./settings";
+import { addDays, dayStart, hourIn } from "../local-day";
 
 const DAY = 86_400_000;
+
 
 export async function salesReport(ctx: TenantContext, input: unknown) {
   requireModule(ctx, "dashboard");
   assertCan(ctx, "dashboard:read");
   const q = parse(reportQueryIn, input);
   if (q.scope === "org") assertCan(ctx, "branches:manage");
-  const from = new Date(`${q.from}T00:00:00`);
-  const to = new Date(new Date(`${q.to}T00:00:00`).getTime() + DAY);
-  if (to <= from) throw new AppError("VALIDATION_ERROR", "La fecha final es anterior a la inicial");
-  if (to.getTime() - from.getTime() > 366 * DAY) throw new AppError("VALIDATION_ERROR", "El rango máximo es de un año");
-
   const settings = await getBranchSettings(ctx);
+  const tz = settings.timezone || "America/Mexico_City";
+  // Los días se cortan a medianoche de la sucursal: el servidor puede estar en UTC
+  const from = dayStart(q.from, tz);
+  const to = dayStart(addDays(q.to, 1), tz);
+  if (to <= from) throw new AppError("VALIDATION_ERROR", "La fecha final es anterior a la inicial");
+  if (to.getTime() - from.getTime() > 367 * DAY) throw new AppError("VALIDATION_ERROR", "El rango máximo es de un año");
+
   const brs = await ctx.db.select({ id: branches.id, name: branches.name }).from(branches).where(eq(branches.organizationId, ctx.organizationId));
   const branchIds = q.scope === "org" ? brs.map((b) => b.id) : [ctx.branchId];
 
@@ -40,11 +44,12 @@ export async function salesReport(ctx: TenantContext, input: unknown) {
     return m;
   };
 
-  const days = Math.round((to.getTime() - from.getTime()) / DAY);
-  const byDay = Array.from({ length: days }, (_, i) => {
-    const a = new Date(from.getTime() + i * DAY), b = new Date(a.getTime() + DAY);
+  const dates: string[] = [];
+  for (let d = q.from; d <= q.to; d = addDays(d, 1)) dates.push(d);
+  const byDay = dates.map((date) => {
+    const a = dayStart(date, tz), b = dayStart(addDays(date, 1), tz);
     const p = pays.filter((x) => x.createdAt >= a && x.createdAt < b);
-    return { date: a.toISOString().slice(0, 10), sales: fromCents(p.reduce((s, x) => s + toCents(x.amount), 0)), orders: live.filter((o) => o.createdAt >= a && o.createdAt < b).length };
+    return { date, sales: fromCents(p.reduce((s, x) => s + toCents(x.amount), 0)), orders: live.filter((o) => o.createdAt >= a && o.createdAt < b).length };
   });
   const channelOf = new Map(ords.map((o) => [o.id, o.channel]));
   const byChannel = [...sum(pays.map((p) => ({ k: channelOf.get(p.orderId) ?? "otro", c: toCents(p.amount) }))).entries()].map(([channel, c]) => ({ channel, sales: fromCents(c) }));
@@ -63,7 +68,7 @@ export async function salesReport(ctx: TenantContext, input: unknown) {
     prod.set(i.name, t);
   }
   const topProducts = [...prod.values()].sort((a, b) => b.sales - a.sales).slice(0, 20).map((p) => ({ ...p, sales: fromCents(p.sales) }));
-  const byHour = Array.from({ length: 24 }, (_, h) => ({ hour: h, orders: live.filter((o) => o.createdAt.getHours() === h).length }));
+  const byHour = Array.from({ length: 24 }, (_, h) => ({ hour: h, orders: live.filter((o) => hourIn(o.createdAt, tz) === h).length }));
 
   return {
     currency: settings.currency,

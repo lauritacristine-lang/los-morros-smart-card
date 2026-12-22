@@ -5,31 +5,29 @@ import { guard } from "../permissions";
 import { inBranch, type TenantContext } from "../tenant";
 import { onboardingSteps } from "./onboarding";
 import { getBranchSettings } from "./settings";
+import { DEFAULT_TZ, hourIn, localDate, todayStart } from "../local-day";
 
-const dayStart = (offset = 0) => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() + offset);
-  return d;
-};
 const delta = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 100) : a ? 100 : 0);
 
-async function window(ctx: TenantContext, from: Date, to: Date) {
+async function window(ctx: TenantContext, from: Date, to: Date, tz: string) {
   const rows = await ctx.db.select().from(orders).where(and(inBranch(ctx, orders), gte(orders.createdAt, from), lt(orders.createdAt, to), ne(orders.status, "cancelled")));
   const sales = rows.filter((o) => o.payStatus === "paid").reduce((a, o) => a + toCents(o.total), 0);
-  const customers = new Set(rows.map((o) => o.tableId ? `t${o.tableId}:${o.createdAt.getHours()}` : o.customerPhone ?? o.id)).size;
+  const customers = new Set(rows.map((o) => o.tableId ? `t${o.tableId}:${hourIn(o.createdAt, tz)}` : o.customerPhone ?? o.id)).size;
   return { rows, orders: rows.length, sales, customers, ticket: rows.length ? Math.round(sales / rows.length) : 0 };
 }
 
 export async function dashboard(ctx: TenantContext, days: 7 | 30 | 90 = 7) {
   guard(ctx, "dashboard", "dashboard:read");
   const settings = await getBranchSettings(ctx);
-  const [today, yest] = await Promise.all([window(ctx, dayStart(0), dayStart(1)), window(ctx, dayStart(-1), dayStart(0))]);
-  const range = await window(ctx, dayStart(-(days - 1)), dayStart(1));
+  // "Hoy" y "ayer" se cortan a medianoche de la sucursal, no del servidor
+  const tz = settings.timezone || DEFAULT_TZ;
+  const dayStart = (n = 0) => todayStart(tz, n);
+  const [today, yest] = await Promise.all([window(ctx, dayStart(0), dayStart(1), tz), window(ctx, dayStart(-1), dayStart(0), tz)]);
+  const range = await window(ctx, dayStart(-(days - 1)), dayStart(1), tz);
   const series = Array.from({ length: days }, (_, i) => {
     const from = dayStart(i - days + 1), to = dayStart(i - days + 2);
     const s = range.rows.filter((o) => o.payStatus === "paid" && o.createdAt >= from && o.createdAt < to).reduce((a, o) => a + toCents(o.total), 0);
-    return { date: from.toISOString().slice(0, 10), sales: fromCents(s) };
+    return { date: localDate(from, tz), sales: fromCents(s) };
   });
 
   const week = range.rows.filter((o) => o.createdAt >= dayStart(-6)).map((o) => o.id);

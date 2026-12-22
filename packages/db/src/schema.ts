@@ -141,6 +141,8 @@ export const brandingSettings = pgTable("branding_settings", {
   fontFamily: text("font_family").notNull().default("Plus Jakarta Sans"),
   // Tipografía propia para títulos y nombres de platos en la carta (archivo subido desde Ajustes → Marca)
   displayFontUrl: text("display_font_url"),
+  // Varios estilos de la tipografía de la marca (Medium, Bold, Black…), cada uno con su grosor
+  displayFonts: jsonb("display_fonts").$type<{ url: string; weight: number; italic: boolean }[]>().notNull().default([]),
   // Perfil de Instagram del restaurante (se enlaza desde la carta)
   instagramUrl: text("instagram_url"),
   logoUrl: text("logo_url"),

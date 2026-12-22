@@ -64,6 +64,13 @@
       "when": 1797895807897,
       "tag": "0008_pedido_preparando",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797899378170,
+      "tag": "0009_salon_en_vivo",
+      "breakpoints": true
     }
   ]
 }

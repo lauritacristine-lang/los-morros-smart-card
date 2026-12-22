@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Check, ChefHat, Copy, Minus, Pencil, Play, Plus, Receipt, ShoppingBag, Star, Trophy, Users, X } from "lucide-react";
+import { Bell, Check, ChefHat, Copy, LifeBuoy, Minus, Pencil, Play, Plus, Receipt, ShoppingBag, Star, Trophy, Users, UtensilsCrossed, X } from "lucide-react";
 import { request } from "@/lib/client";
 import { money } from "@/lib/format";
 import { ALLERGEN, ORDER_STATUS } from "@/i18n/es";
@@ -14,6 +14,8 @@ type Account = { orders: { number: number; status: string; total: number; items:
 /** Línea del pedido compartido de la mesa (vive en el servidor: todos los celulares de la mesa ven lo mismo). */
 /** Avance de un pedido de la mesa: 0 Enviado · 1 Aceptado · 2 Preparando · 3 Listo · 4 Entregado (-1 cancelado). */
 type Tracked = { id: string; number: number; stage: number; times: { sent: string; accepted: string | null; preparing: string | null; ready: string | null }; items: { name: string; qty: number; variantName: string | null; dinerName: string | null }[] };
+/** Llamado al mesero que todavía no se atiende */
+type OpenCall = { reason: string; createdAt: string };
 type SharedLine = { id: string; productId: string; variantId: string | null; modifierIds: string[]; qty: number; notes: string | null; dinerName: string | null };
 export type TableView = {
   table: { number: number; status: string; closed?: boolean }; brand: Brand; canOrder: boolean; paymentMethods: PM[]; account: Account;
@@ -23,10 +25,29 @@ export type TableView = {
   reviewableProductIds?: string[];
   cart?: SharedLine[];
   tracking?: Tracked[];
+  calls?: OpenCall[];
 };
 export type DeliveryView = { brand: Brand; menu: TableView["menu"]; paymentMethods: PM[]; delivery: { fee: number; hours: string | null; zones: string | null } };
 
 const DINER_KEY = "fro-diner-name";
+const DEVICE_KEY = "fro-device";
+/** Lo que el comensal puede pedirle al mesero (mismos motivos que ve el salón) */
+export const CALL_OPTIONS = [
+  { reason: "call", label: "Que venga el mesero", hint: "Te atiende en tu mesa", icon: Bell },
+  { reason: "cutlery", label: "Cubiertos o servilletas", hint: "Te los llevan enseguida", icon: UtensilsCrossed },
+  { reason: "bill", label: "La cuenta", hint: "El mesero te la lleva", icon: Receipt },
+  { reason: "help", label: "Necesito ayuda", hint: "Algo no está bien", icon: LifeBuoy },
+] as const;
+const callLabel = (r: string) => CALL_OPTIONS.find((o) => o.reason === r)?.label ?? "Que venga el mesero";
+
+/** Contador m:ss desde una hora (se actualiza cada segundo) */
+function Since({ from }: { from: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const sec = Math.max(0, Math.floor((now - new Date(from).getTime()) / 1000));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), r = sec % 60;
+  return <span className="font-mono tabular-nums">{h ? `${h}:${String(m).padStart(2, "0")}` : m}:{String(r).padStart(2, "0")}</span>;
+}
 const AVATAR = ["#2BA9E0", "#E0712B", "#7A5AF8", "#12B76A", "#F04438", "#EAAA08", "#0BA5EC", "#D444F1"];
 function avatarColor(name: string | null) {
   if (!name) return "#98A2B3";
@@ -195,9 +216,10 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const [welcomed, setWelcomed] = useState(true);
   const sendKey = useRef<string>("");
   const [tracking, setTracking] = useState<Tracked[]>((data as TableView).tracking ?? []);
+  const [calls, setCalls] = useState<OpenCall[]>((data as TableView).calls ?? []);
   const lastStages = useRef<Map<string, number> | null>(null);
   const [pick, setPick] = useState<{ variantId: string | null; modifierIds: string[] }>({ variantId: null, modifierIds: [] });
-  const [sheet, setSheet] = useState<null | "cart" | "account" | "pay" | "review" | "done" | "orders">(null);
+  const [sheet, setSheet] = useState<null | "cart" | "account" | "pay" | "review" | "done" | "orders" | "waiter">(null);
   const [busy, setBusy] = useState(false);
   const [customer, setCustomer] = useState({ channel: "delivery", customerName: "", customerPhone: "", address: "", notes: "" });
   const [doneNumber, setDoneNumber] = useState<number | null>(null);
@@ -233,12 +255,19 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
     if (mode !== "table") return;
     setDiner(localStorage.getItem(DINER_KEY) ?? "");
     setWelcomed(!!sessionStorage.getItem(`fro-welcome:${api}`));
+    // Cada celular que abre la carta cuenta como un comensal de la mesa (una vez por sesión)
+    let device = localStorage.getItem(DEVICE_KEY);
+    if (!device) { device = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`; localStorage.setItem(DEVICE_KEY, device); }
+    const helloKey = `fro-hello:${api}`;
+    if (!sessionStorage.getItem(helloKey)) request(`${api}/hello`, "POST", { deviceId: device }).then(() => sessionStorage.setItem(helloKey, "1")).catch(() => undefined);
   }, [mode, api]);
   // La vista completa trae el carrito; entre una y otra se consulta solo el carrito cada 4 s (si la pantalla está visible)
   const tableCart = (data as TableView).cart;
   useEffect(() => { if (tableCart) setShared(tableCart); }, [tableCart]);
   const tableTracking = (data as TableView).tracking;
   useEffect(() => { if (tableTracking) setTracking(tableTracking); }, [tableTracking]);
+  const tableCalls = (data as TableView).calls;
+  useEffect(() => { if (tableCalls) setCalls(tableCalls); }, [tableCalls]);
   // Aviso cuando un pedido avanza (sobre todo cuando ya está listo)
   useEffect(() => {
     const now = new Map(tracking.map((o) => [o.id, o.stage]));
@@ -257,7 +286,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
     if (mode !== "table") return;
     const tick = () => {
       if (document.visibilityState !== "visible") return;
-      request<{ cart: SharedLine[]; tracking: Tracked[] }>(`${api}/live`).then((r) => { setShared(r.cart); setTracking(r.tracking); }).catch(() => undefined);
+      request<{ cart: SharedLine[]; tracking: Tracked[]; calls: OpenCall[] }>(`${api}/live`).then((r) => { setShared(r.cart); setTracking(r.tracking); setCalls(r.calls ?? []); }).catch(() => undefined);
     };
     const t = setInterval(tick, 4000);
     document.addEventListener("visibilitychange", tick);
@@ -333,7 +362,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
 
           {tv && (
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <button disabled={busy} onClick={() => act(() => request(`${api}/call`, "POST", {}), "Avisamos al mesero")} className="flex items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 py-2.5 text-sm font-medium text-ink shadow-sm"><Bell size={16} /> Llamar al mesero</button>
+              <button onClick={() => setSheet("waiter")} className="flex items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 py-2.5 text-sm font-medium text-ink shadow-sm"><Bell size={16} /> Llamar al mesero</button>
               <button onClick={() => setSheet("account")} className="flex items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 py-2.5 text-sm font-medium text-ink shadow-sm"><Receipt size={16} /> Mi cuenta {tv.account.total ? `· ${cur(tv.account.total)}` : ""}</button>
             </div>
           )}
@@ -351,8 +380,15 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
         </div>
       </div>
 
-      {(count > 0 || active) && (
+      {(count > 0 || active || calls.length > 0) && (
         <div className="fixed inset-x-0 bottom-0 z-20 space-y-2 p-4">
+          {calls.length > 0 && (
+            <button onClick={() => setSheet("waiter")} className="mx-auto flex w-full max-w-md items-center gap-3 rounded-2xl bg-white px-4 py-3 text-left text-sm text-ink shadow-xl ring-1 ring-black/5">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-700"><Bell size={18} className="animate-pulse" /></span>
+              <span className="min-w-0 flex-1"><b>Avisamos al mesero</b><span className="block truncate text-xs text-muted">{callLabel(calls[0].reason)}{calls.length > 1 ? ` y ${calls.length - 1} más` : ""}</span></span>
+              <span className="text-sm font-semibold text-amber-700"><Since from={calls[0].createdAt} /></span>
+            </button>
+          )}
           {active && (
             <button onClick={() => setSheet("orders")} className="mx-auto flex w-full max-w-md items-center gap-3 rounded-2xl bg-white px-4 py-3 text-left text-sm text-ink shadow-xl ring-1 ring-black/5">
               <span className="grid size-9 shrink-0 place-items-center rounded-full text-white" style={{ background: brand.primaryColor }}><ChefHat size={18} /></span>
@@ -473,6 +509,29 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
           {mode === "delivery" && data.paymentMethods.length > 0 && <><p className="label">Cómo pagar</p><div className="space-y-2">{data.paymentMethods.map((m, i) => <PaymentDetails key={i} m={m} />)}</div></>}
           {tv && <p className="-mt-2 mb-2 text-sm text-muted">Aquí mismo ves en vivo cómo avanza.</p>}
           <button className="btn btn-primary mt-4 w-full" onClick={() => setSheet(tv ? "orders" : null)}>{tv ? "Seguir mi pedido" : "Listo"}</button>
+        </Sheet>
+      )}
+
+      {sheet === "waiter" && tv && (
+        <Sheet title="¿Qué necesitas?" onClose={() => setSheet(null)}>
+          <p className="-mt-2 mb-3 text-sm text-muted">Le avisamos a tu mesero al instante.</p>
+          <div className="grid grid-cols-2 gap-2">
+            {CALL_OPTIONS.map((o) => {
+              const waiting = calls.find((c) => c.reason === o.reason);
+              return (
+                <button key={o.reason} disabled={busy || !!waiting} className="flex flex-col items-start gap-2 rounded-2xl bg-soft p-3 text-left disabled:opacity-60"
+                  onClick={async () => {
+                    const okSent = await act(() => request(`${api}/call`, "POST", { reason: o.reason }), o.reason === "bill" ? "Pediste la cuenta" : "Avisamos al mesero");
+                    if (okSent) { setCalls((c) => [...c, { reason: o.reason, createdAt: new Date().toISOString() }]); setSheet(null); }
+                  }}>
+                  <span className="grid size-9 place-items-center rounded-full text-white" style={{ background: brand.primaryColor }}><o.icon size={18} /></span>
+                  <span className="text-sm font-semibold leading-tight">{o.label}</span>
+                  <span className="text-xs text-muted">{waiting ? <>Esperando · <Since from={waiting.createdAt} /></> : o.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+          {calls.length > 0 && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">Tu mesero ya tiene el aviso. Cuando lo atienda, el contador desaparece.</p>}
         </Sheet>
       )}
 

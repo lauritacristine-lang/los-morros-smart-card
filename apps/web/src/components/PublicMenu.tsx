@@ -11,7 +11,7 @@ import { PayDone, PayFlow, PayWaiting, type MyPayment, type PayAccount } from ".
 import { BottomNav, DishViewer, LmRibbon, MorrosTitle, SearchOverlay, useFavorites, WifiBox, type NavTab } from "./CartaParts";
 import "@/styles/carta-morros.css";
 
-type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
+type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
 type PM = { kind: string; label: string; details: string | null; url: string | null; imageUrl: string | null };
 type Account = PayAccount & { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null; dinerName?: string | null }[] }[]; payStatus: string | null };
 /** Línea del pedido compartido de la mesa (vive en el servidor: todos los celulares de la mesa ven lo mismo). */
@@ -293,6 +293,15 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const visible = menu.products.filter((p) => !cat || p.categoryId === cat);
 
   useEffect(() => { document.documentElement.style.setProperty("--brand-500", brand.primaryColor); }, [brand.primaryColor]);
+  // Tipografía propia de la marca (subida en Ajustes → Marca): reemplaza la letra de los nombres y títulos
+  const fontUrl = brand.displayFontUrl;
+  useEffect(() => {
+    if (!fontUrl) return;
+    const el = document.createElement("style");
+    el.textContent = `@font-face{font-family:"Morros Display";src:url("${fontUrl}");font-weight:100 900;font-display:swap}`;
+    document.head.appendChild(el);
+    return () => el.remove();
+  }, [fontUrl]);
   useEffect(() => {
     if (mode !== "table") return;
     setDiner(localStorage.getItem(DINER_KEY) ?? "");

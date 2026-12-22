@@ -1,6 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
-import { useAction, useApi } from "@/lib/client";
+import { useEffect, useRef, useState } from "react";
+import { Type, X } from "lucide-react";
+import { ApiError, useAction, useApi, useApiBase } from "@/lib/client";
+import { toast } from "./ui/toast";
+import { Spinner } from "./ui/primitives";
 import { Field } from "./ui/primitives";
 import { ImageUpload } from "./ImageUpload";
 
@@ -13,10 +16,10 @@ export const THEMES: Record<string, { label: string; desc: string; bg: string; f
   cafe: { label: "Café", desc: "Café, crema y letra redonda.", bg: "#f8f3ee", fg: "#4a2c17" },
   noche: { label: "Noche", desc: "Fondo oscuro, fotos grandes y letra alta.", bg: "#121417", fg: "#f5f5f5" },
   plato: { label: "Plato", desc: "Blanco, platos redondos y uno a la vez.", bg: "#ffffff", fg: "#111111" },
-  morros: { label: "Los Morros", desc: "Marisquería retro: crema, rojo, letra de cartel y cursiva dorada.", bg: "#ebe3dc", fg: "#1c1714" },
+  morros: { label: "Los Morros", desc: "Marisquería: crema, rojo y azul marino, letra de cartel y cursiva Cormorant.", bg: "#ebe3dc", fg: "#1c1714" },
 };
 
-type Brand = { displayName: string; primaryColor: string; secondaryColor: string | null; logoUrl: string | null; coverUrl: string | null; welcomeMessage: string | null; menuTheme: string };
+type Brand = { displayName: string; primaryColor: string; secondaryColor: string | null; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; welcomeMessage: string | null; menuTheme: string };
 
 export function PhonePreview({ b }: { b: Brand }) {
   const t = THEMES[b.menuTheme] ?? THEMES.crema;
@@ -73,9 +76,55 @@ export function BrandForm({ onSaved, submitLabel = "Guardar marca" }: { onSaved?
             ))}
           </div>
         </fieldset>
+        {b.menuTheme === "morros" && <div><span className="label">Tipografía de la carta</span><FontUpload value={b.displayFontUrl ?? null} onChange={(displayFontUrl) => setB({ ...b, displayFontUrl })} /></div>}
         <button className="btn btn-primary" disabled={save.isPending || !b.displayName}>{submitLabel}</button>
       </div>
       <div><p className="label text-center">Así lo ven tus clientes</p><PhonePreview b={b} /></div>
     </form>
+  );
+}
+
+/** Sube la tipografía propia de la marca (por ejemplo RavenHell). Se guarda en el servidor, no en el código. */
+function FontUpload({ value, onChange }: { value: string | null; onChange: (url: string | null) => void }) {
+  const base = useApiBase();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    setReady(false);
+    if (!value || typeof FontFace === "undefined") return;
+    const face = new FontFace("Marca Vista Previa", `url(${value})`);
+    face.load().then((f) => { document.fonts.add(f); setReady(true); }).catch(() => toast("No se pudo leer la tipografía", "error"));
+    return () => { document.fonts.delete(face); };
+  }, [value]);
+  const upload = async (f: File) => {
+    if (f.size > 2 * 1024 * 1024) return toast("La tipografía pesa más de 2 MB", "error");
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", f);
+      const r = await fetch(`${base}/uploads`, { method: "POST", body: fd });
+      const j = await r.json();
+      if (!r.ok) throw new ApiError(j.error?.code, j.error?.message ?? "No se pudo subir", r.status);
+      onChange(j.data.url);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "No se pudo subir", "error");
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  };
+  return (
+    <div className="flex items-center gap-3">
+      <div className="relative grid h-20 w-40 place-items-center overflow-hidden rounded-2xl bg-soft px-3 text-center">
+        {value ? <span className="text-xl uppercase leading-none" style={{ fontFamily: ready ? '"Marca Vista Previa"' : undefined }}>Ceviches</span> : <span className="text-xs text-muted">Letra de respaldo</span>}
+        {value && <button type="button" className="absolute right-1 top-1 rounded-full bg-white/90 p-0.5" onClick={() => onChange(null)} aria-label="Quitar tipografía"><X size={12} /></button>}
+      </div>
+      <div>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => input.current?.click()}>{busy ? <Spinner /> : <Type size={14} />} Subir tipografía</button>
+        <p className="hint mt-1">TTF, OTF, WOFF o WOFF2 de hasta 2 MB. Se usa en los nombres de los platos y en los botones.</p>
+        <input ref={input} type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+      </div>
+    </div>
   );
 }

@@ -5,13 +5,13 @@ import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { uploadDir } from "@/server/storage";
 
-const MIME: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
+const MIME: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm", ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2" };
 const HEAD = { "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff", "accept-ranges": "bytes" };
 
-/** Sirve fotos y videos subidos. Los videos responden por rangos (Range): Safari/iPhone no los reproduce sin eso. */
+/** Sirve fotos, videos y tipografías subidos. Los videos responden por rangos (Range): Safari/iPhone no los reproduce sin eso. */
 export async function GET(req: Request, { params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
-  const m = /^[a-f0-9-]{8}-[a-f0-9]{24}\.(jpg|png|webp|mp4|mov|webm)$/.exec(name);
+  const m = /^[a-f0-9-]{8}-[a-f0-9]{24}\.(jpg|png|webp|mp4|mov|webm|ttf|otf|woff2?)$/.exec(name);
   if (!m) return new NextResponse("not found", { status: 404 });
   const file = path.join(uploadDir(), name);
   let size: number;

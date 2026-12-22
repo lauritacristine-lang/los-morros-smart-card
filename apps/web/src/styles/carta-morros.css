@@ -1,10 +1,8 @@
 /* Estilo de carta "Los Morros". Paleta tomada de su identidad (carpetas Perfil y Ancla):
  * rojo #F12736, azul marino #07384C, crema #EAE3DD, blanco, amarillo #F5CC4D y vino #901430.
- * Letras sin degradados. RavenHell es una fuente comercial: vive en public/fonts/marca/ (fuera de Git);
- * si no está, se usa la de respaldo. Cormorant es libre (OFL). */
-@font-face { font-family: "Morros Display"; src: url("/fonts/marca/ravenhell-bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Morros Display"; src: url("/fonts/marca/ravenhell-medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
-@font-face { font-family: "Morros Display"; src: url("/fonts/marca/ravenhell-black.ttf") format("truetype"); font-weight: 900; font-display: swap; }
+ * Letras sin degradados. La letra de cartel ("Morros Display") es la tipografía que la marca sube en Ajustes → Marca
+ * (RavenHell en Los Morros, con licencia comercial, por eso no está en el repositorio). Sin ella se usa la de respaldo.
+ * Cormorant es libre (OFL). */
 @font-face { font-family: "Morros Serif"; src: url("/fonts/cormorant-italic.ttf") format("truetype"); font-weight: 300 700; font-style: italic; font-display: swap; }
 @font-face { font-family: "Morros Serif"; src: url("/fonts/cormorant.ttf") format("truetype"); font-weight: 300 700; font-style: normal; font-display: swap; }
 

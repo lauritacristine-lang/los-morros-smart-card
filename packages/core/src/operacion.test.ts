@@ -159,7 +159,8 @@ describe("mostrador, barra y reportes", () => {
     await expectCode(publicSvc.publicCreateOrder(db, "x", { items: [], tabId: t.id }), "NOT_FOUND");
   });
   it("reportes: suman lo cobrado; todas las sucursales solo para el dueño", async () => {
-    const d = new Date().toISOString().slice(0, 10);
+    // "Hoy" en la hora de la sucursal (México), no en UTC: de noche en México en UTC ya es el día siguiente
+    const d = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City" }).format(new Date());
     const r = await reportsSvc.salesReport(ctxA, { from: d, to: d });
     expect(r.summary.sales).toBeGreaterThan(0);
     expect(r.byMethod.map((m) => m.method).sort()).toEqual(expect.arrayContaining(["card", "cash"]));

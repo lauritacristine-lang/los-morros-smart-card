@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, PenLine } from "lucide-react";
 import { useAction, useApi } from "@/lib/client";
 import { TABLE_STATUS } from "@/i18n/es";
@@ -20,6 +21,13 @@ export default function Tomar() {
     success: "Pedido enviado a cocina",
     onSuccess: () => { setNotes(""); setTable(null); },
   });
+  // Desde Salón se llega con ?mesa=N: la mesa queda elegida
+  const params = useSearchParams();
+  const preset = useRef(false);
+  useEffect(() => {
+    const n = Number(params.get("mesa"));
+    if (!preset.current && n && tables) { preset.current = true; setTable(tables.find((t) => t.number === n) ?? null); }
+  }, [params, tables]);
   const occupied = (tables ?? []).filter((t) => t.status !== "free").length;
 
   return (

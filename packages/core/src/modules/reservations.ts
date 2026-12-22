@@ -5,6 +5,7 @@ import { audit, emit } from "../events";
 import { guard } from "../permissions";
 import { parse, reservationIn, reservationStatusIn, waitlistIn } from "../schemas";
 import { inBranch, scope, type TenantContext } from "../tenant";
+import { occupiedNow } from "./floor";
 
 const g = (ctx: TenantContext) => guard(ctx, "reservations", "reservations:manage");
 
@@ -17,7 +18,7 @@ async function seatTable(ctx: TenantContext, tableId?: string | null) {
   if (!tableId) return;
   const [t] = await ctx.db.select().from(diningTables).where(eq(diningTables.id, tableId));
   if (t.status !== "free") throw new AppError("CONFLICT", `La mesa ${t.number} no está libre`);
-  await ctx.db.update(diningTables).set({ status: "occupied", lastActivityAt: new Date() }).where(eq(diningTables.id, tableId));
+  await ctx.db.update(diningTables).set({ status: "occupied", lastActivityAt: new Date(), occupiedAt: occupiedNow }).where(eq(diningTables.id, tableId));
 }
 
 export async function listReservations(ctx: TenantContext, fromDate: string) {

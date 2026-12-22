@@ -74,6 +74,7 @@ export const tenantRoutes: Route<C>[] = [
   ["DELETE", "tables/:id", (c, r) => floor.deleteTable(c, r.params.id)],
   ["POST", "tables/:id/status", (c, r) => floor.setTableStatus(c, r.params.id, r.body)],
   ["POST", "tables/:id/qr", (c, r) => floor.regenerateQr(c, r.params.id)],
+  ["POST", "tables/:id/guests", (c, r) => floor.setGuestCount(c, r.params.id, r.body)],
   ["POST", "tables/qr-downloaded", async (c) => {
     assertCan(c, "tables:manage");
     await c.db.update(branchSettings).set({ qrDownloaded: true }).where(and(eq(branchSettings.branchId, c.branchId), eq(branchSettings.organizationId, c.organizationId)));

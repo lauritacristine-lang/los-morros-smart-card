@@ -22,8 +22,9 @@ async function handle(req: NextRequest, { params }: Ctx) {
     switch (key) {
       case "GET ": return ok(await publicSvc.publicTable(d, token));
       case "POST orders": return ok(await publicSvc.publicCreateOrder(d, token, body ?? {}), 201);
-      case "POST call": return ok(await publicSvc.publicCallWaiter(d, token, "call"));
-      case "POST bill": return ok(await publicSvc.publicCallWaiter(d, token, "bill"));
+      case "POST call": return ok(await publicSvc.publicCallWaiter(d, token, body ?? {}));
+      case "POST bill": return ok(await publicSvc.publicCallWaiter(d, token, { reason: "bill" }));
+      case "POST hello": return ok(await publicSvc.publicHello(d, token, body ?? {}));
       case "POST paid": return ok(await publicSvc.publicClaimPaid(d, token, body));
       case "POST reviews": return ok(await publicSvc.publicReview(d, token, body), 201);
       case "POST product-reviews": return ok(await publicSvc.publicProductReview(d, token, body), 201);

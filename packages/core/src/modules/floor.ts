@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
-import { diningTables, orders, printers, qrCodes, stations, tableCartItems, waiterCalls, zones, type Executor } from "@fro/db";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { diningTables, orders, printers, qrCodes, stations, tableCartItems, tableGuests, waiterCalls, zones, type Executor } from "@fro/db";
 import { scopedCrud } from "../crud";
 import { AppError, notFound } from "../errors";
 import { audit } from "../events";
 import { guard } from "../permissions";
-import { parse, printerIn, stationIn, tableIn, tableStatusIn, zoneIn } from "../schemas";
+import { guestCountIn, parse, printerIn, stationIn, tableIn, tableStatusIn, zoneIn } from "../schemas";
 import { tableStatusFor } from "../state/table";
 import { inBranch, scope, type TenantContext } from "../tenant";
 import { getBranchSettings } from "./settings";
@@ -15,6 +15,22 @@ export const stationsCrud = scopedCrud({ table: stations, entity: "Estación", s
 export const printersCrud = scopedCrud({ table: printers, entity: "Impresora", schema: printerIn, module: null, read: "settings:read", write: "settings:manage", refs: { stationId: stations }, orderBy: "name" });
 
 export const newQrToken = () => randomBytes(12).toString("base64url");
+
+/** Al ocupar una mesa se guarda la hora una sola vez; liberarla la borra (ver resetTableSession). */
+export const occupiedNow = sql`coalesce(${diningTables.occupiedAt}, now())`;
+
+/** Comensales de cada mesa: el número que puso el mesero o, si no, los celulares que abrieron su QR. */
+export async function guestCounts(db: Executor, tables: { id: string; guestCount: number | null }[]) {
+  const out = new Map<string, number>();
+  const ids = tables.filter((t) => t.guestCount == null).map((t) => t.id);
+  if (ids.length) {
+    const rows = await db.select({ tableId: tableGuests.tableId, n: sql<number>`count(*)::int` }).from(tableGuests)
+      .where(inArray(tableGuests.tableId, ids)).groupBy(tableGuests.tableId);
+    for (const r of rows) out.set(r.tableId, r.n);
+  }
+  for (const t of tables) if (t.guestCount != null) out.set(t.id, t.guestCount);
+  return out;
+}
 
 export async function listTables(ctx: TenantContext) {
   guard(ctx, null, "floor:read");
@@ -94,7 +110,7 @@ export async function refreshTableStatus(tx: Executor, ctx: TenantContext, table
   const billRequested = opts.billRequested ?? t.status === "bill_requested";
   const status = open.length ? tableStatusFor(open, billRequested) : "free";
   await tx.update(diningTables)
-    .set({ status, lastActivityAt: new Date(), ...(status === "free" ? { waiterCallAt: null } : {}) })
+    .set({ status, lastActivityAt: new Date(), ...(status === "free" ? { waiterCallAt: null } : { occupiedAt: occupiedNow }) })
     .where(eq(diningTables.id, tableId));
   if (status === "free") await clearTableCarts(tx, [tableId]);
   return status;
@@ -108,7 +124,7 @@ export async function setTableStatus(ctx: TenantContext, id: string, input: unkn
       .where(and(eq(orders.tableId, id), ne(orders.payStatus, "paid"), ne(orders.status, "cancelled"))).limit(1);
     if (open.length) throw new AppError("CONFLICT", "No puedes liberar una mesa con cuenta pendiente");
   }
-  const [t] = await ctx.db.update(diningTables).set({ status, lastActivityAt: new Date(), ...(status === "free" ? { waiterCallAt: null } : {}) })
+  const [t] = await ctx.db.update(diningTables).set({ status, lastActivityAt: new Date(), ...(status === "free" ? { waiterCallAt: null } : { occupiedAt: occupiedNow }) })
     .where(and(inBranch(ctx, diningTables), eq(diningTables.id, id))).returning();
   if (!t) throw notFound("Mesa");
   if (status === "free") await clearTableCarts(ctx.db, [id]);
@@ -126,13 +142,22 @@ export async function floorView(ctx: TenantContext) {
     ctx.db.select({ id: waiterCalls.id, tableId: waiterCalls.tableId, reason: waiterCalls.reason, createdAt: waiterCalls.createdAt, number: diningTables.number })
       .from(waiterCalls).innerJoin(diningTables, eq(diningTables.id, waiterCalls.tableId))
       .where(and(inBranch(ctx, waiterCalls), isNull(waiterCalls.attendedAt))).orderBy(asc(waiterCalls.createdAt)),
-    ctx.db.select({ id: waiterCalls.id, reason: waiterCalls.reason, attendedAt: waiterCalls.attendedAt, number: diningTables.number })
+    ctx.db.select({ id: waiterCalls.id, tableId: waiterCalls.tableId, reason: waiterCalls.reason, createdAt: waiterCalls.createdAt, attendedAt: waiterCalls.attendedAt, number: diningTables.number })
       .from(waiterCalls).innerJoin(diningTables, eq(diningTables.id, waiterCalls.tableId))
       .where(and(inBranch(ctx, waiterCalls), isNotNull(waiterCalls.attendedAt))).orderBy(desc(waiterCalls.attendedAt)).limit(8),
   ]);
-  const occupied = tables.filter((t) => t.status !== "free").length;
-  const waiting = tables.filter((t) => t.status === "awaiting_payment" || t.status === "bill_requested").length;
-  return { tables, zones: zoneRows, calls, attended, stats: { total: tables.length, occupied, free: tables.length - occupied, waiting } };
+  const [guests, debt] = await Promise.all([
+    guestCounts(ctx.db, tables),
+    // Consumo de la mesa: lo que suman sus pedidos sin pagar
+    ctx.db.select({ tableId: orders.tableId, total: sql<string>`sum(${orders.total})` }).from(orders)
+      .where(and(inBranch(ctx, orders), isNotNull(orders.tableId), ne(orders.payStatus, "paid"), ne(orders.status, "cancelled")))
+      .groupBy(orders.tableId),
+  ]);
+  const consumo = new Map(debt.map((d) => [d.tableId, Number(d.total)]));
+  const rows = tables.map((t) => ({ ...t, guests: guests.get(t.id) ?? 0, consumo: consumo.get(t.id) ?? 0 }));
+  const occupied = rows.filter((t) => t.status !== "free").length;
+  const waiting = rows.filter((t) => t.status === "awaiting_payment" || t.status === "bill_requested").length;
+  return { tables: rows, zones: zoneRows, calls, attended, stats: { total: rows.length, occupied, free: rows.length - occupied, waiting } };
 }
 
 export async function attendCall(ctx: TenantContext, callId: string) {
@@ -167,5 +192,19 @@ export async function autoReleaseTables(ctx: TenantContext) {
 
 /** Mesa liberada: su pedido compartido sin enviar se descarta para que la siguiente mesa empiece limpia. */
 export async function clearTableCarts(tx: Executor, tableIds: string[]) {
-  if (tableIds.length) await tx.delete(tableCartItems).where(inArray(tableCartItems.tableId, tableIds));
+  if (!tableIds.length) return;
+  await tx.delete(tableCartItems).where(inArray(tableCartItems.tableId, tableIds));
+  // Termina la visita: se borran los comensales contados y la hora en que se ocupó
+  await tx.delete(tableGuests).where(inArray(tableGuests.tableId, tableIds));
+  await tx.update(diningTables).set({ occupiedAt: null, guestCount: null }).where(inArray(diningTables.id, tableIds));
+}
+
+/** El mesero corrige cuántos comensales hay (null vuelve a contar los celulares). */
+export async function setGuestCount(ctx: TenantContext, id: string, input: unknown) {
+  guard(ctx, "floor", "floor:update");
+  const { guests } = parse(guestCountIn, input);
+  const [t] = await ctx.db.update(diningTables).set({ guestCount: guests, lastActivityAt: new Date() })
+    .where(and(inBranch(ctx, diningTables), eq(diningTables.id, id))).returning();
+  if (!t) throw notFound("Mesa");
+  return { id, guests: (await guestCounts(ctx.db, [t])).get(id) ?? 0 };
 }

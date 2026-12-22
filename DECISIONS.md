@@ -71,3 +71,9 @@ El servidor (SiteGround, GitHub) puede correr en UTC. Si "hoy" se calcula con su
 - El video del plato se ve dentro de la carta, a pantalla completa, como un reel: empieza sin sonido (los navegadores no permiten otra cosa), se toca para pausar, tiene barra de avance y botón de bocina; el sonido se mantiene al deslizar a otro plato. El cliente no sale de la carta en medio del pedido.
 - Instagram del restaurante en Ajustes → Marca (solo enlaces https://instagram.com/perfil). La carta lo muestra como ícono en el encabezado y como tarjeta "Síguenos / Más videos en Instagram" en la ficha del plato. No se incrusta Instagram en la carta.
 - La ficha del plato muestra los ingredientes como etiquetas. Texto corrido en gris azulado #4A5F69; nombres en azul marino.
+
+## D34 — Varios estilos de la tipografía de la marca
+- Ajustes → Marca acepta varios archivos de la tipografía (hasta 8; por ejemplo RavenHell Medium, Bold y Black), cada uno con su grosor y si es cursiva (`branding_settings.display_fonts`, migración 0013).
+- Al subir, el grosor y la cursiva se leen del propio archivo (tabla OS/2 de TTF/OTF); en WOFF/WOFF2 se elige a mano.
+- La carta registra cada estilo en su grosor: nombres de platos en 700, nombre del encabezado en 900; si falta uno, el navegador usa el más cercano. Con un solo archivo, ese cubre todos los grosores.
+- La tipografía única de antes (`display_font_url`) se muestra en la lista como Negrita y se pasa a la lista al guardar.

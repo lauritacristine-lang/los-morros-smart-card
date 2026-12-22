@@ -30,3 +30,17 @@ describe("instagram de la marca", () => {
     }
   });
 });
+
+describe("varios estilos de tipografía", () => {
+  const url = (n: number) => `/files/fe3b550b-${String(n).padStart(24, "0")}.ttf`;
+  it("acepta una lista de estilos con su grosor", () => {
+    const r = brandingIn.parse({ ...base, displayFonts: [{ url: url(1), weight: 500 }, { url: url(2), weight: 700, italic: false }, { url: url(3), weight: 900 }] });
+    expect(r.displayFonts?.map((f) => f.weight)).toEqual([500, 700, 900]);
+    expect(r.displayFonts?.[0].italic).toBe(false);
+  });
+  it("rechaza grosores raros, más de 8 estilos o archivos de fuera", () => {
+    expect(brandingIn.safeParse({ ...base, displayFonts: [{ url: url(1), weight: 650 }] }).success).toBe(false);
+    expect(brandingIn.safeParse({ ...base, displayFonts: Array.from({ length: 9 }, (_, i) => ({ url: url(i), weight: 400 })) }).success).toBe(false);
+    expect(brandingIn.safeParse({ ...base, displayFonts: [{ url: "https://otro.com/x.ttf", weight: 400 }] }).success).toBe(false);
+  });
+});

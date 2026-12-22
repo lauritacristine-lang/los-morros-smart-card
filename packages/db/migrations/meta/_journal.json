@@ -92,6 +92,13 @@
       "when": 1797974191411,
       "tag": "0012_marca_instagram",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797975964387,
+      "tag": "0013_marca_varias_tipografias",
+      "breakpoints": true
     }
   ]
 }

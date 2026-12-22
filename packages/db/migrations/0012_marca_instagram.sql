@@ -1,0 +1,1 @@
+ALTER TABLE "branding_settings" ADD COLUMN "instagram_url" text;

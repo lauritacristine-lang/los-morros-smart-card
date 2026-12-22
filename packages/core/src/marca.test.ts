@@ -18,3 +18,15 @@ describe("tipografía de la marca", () => {
     }
   });
 });
+
+describe("instagram de la marca", () => {
+  it("acepta el enlace del perfil y lo deja vacío si se quita", () => {
+    expect(brandingIn.parse({ ...base, instagramUrl: "https://www.instagram.com/restauranteslosmorros" }).instagramUrl).toBe("https://www.instagram.com/restauranteslosmorros");
+    expect(brandingIn.parse({ ...base, instagramUrl: null }).instagramUrl).toBeNull();
+  });
+  it("rechaza enlaces que no son de Instagram", () => {
+    for (const url of ["http://instagram.com/x", "https://instagram.com.malo.co/x", "javascript:alert(1)", "https://www.instagram.com/a/b"]) {
+      expect(brandingIn.safeParse({ ...base, instagramUrl: url }).success).toBe(false);
+    }
+  });
+});

@@ -10,6 +10,8 @@
   --m-bg: #eae3dd;
   --m-paper: #ffffff;
   --m-ink: #07384c;
+  /* Texto corrido (descripciones, precios, avisos): gris azulado, más suave que el marino */
+  --m-text: #4a5f69;
   --m-red: #f12736;
   --m-wine: #901430;
   --m-gold: #f5cc4d;

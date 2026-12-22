@@ -1,0 +1,1 @@
+ALTER TABLE "branding_settings" ADD COLUMN "display_fonts" jsonb DEFAULT '[]'::jsonb NOT NULL;

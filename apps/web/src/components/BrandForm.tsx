@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Type, X } from "lucide-react";
 import { ApiError, useAction, useApi, useApiBase } from "@/lib/client";
+import { fontInfo, FONT_WEIGHTS } from "@fro/core/src/font-info";
 import { toast } from "./ui/toast";
 import { Spinner } from "./ui/primitives";
 import { Field } from "./ui/primitives";
@@ -19,7 +20,8 @@ export const THEMES: Record<string, { label: string; desc: string; bg: string; f
   morros: { label: "Los Morros", desc: "Marisquería: crema, rojo y azul marino, letra de cartel y cursiva Cormorant.", bg: "#ebe3dc", fg: "#1c1714" },
 };
 
-type Brand = { displayName: string; primaryColor: string; secondaryColor: string | null; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; instagramUrl?: string | null; welcomeMessage: string | null; menuTheme: string };
+type BrandFont = { url: string; weight: number; italic: boolean };
+type Brand = { displayName: string; primaryColor: string; secondaryColor: string | null; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; displayFonts?: BrandFont[]; instagramUrl?: string | null; welcomeMessage: string | null; menuTheme: string };
 
 export function PhonePreview({ b }: { b: Brand }) {
   const t = THEMES[b.menuTheme] ?? THEMES.crema;
@@ -51,8 +53,13 @@ export function PhonePreview({ b }: { b: Brand }) {
 export function BrandForm({ onSaved, submitLabel = "Guardar marca" }: { onSaved?: () => void; submitLabel?: string }) {
   const { data } = useApi<Brand | null>("branding");
   const [b, setB] = useState<Brand>({ displayName: "", primaryColor: "#0F766E", secondaryColor: null, logoUrl: null, coverUrl: null, welcomeMessage: "", menuTheme: "crema" });
-  useEffect(() => { if (data) setB({ ...data, welcomeMessage: data.welcomeMessage ?? "" }); }, [data]);
-  const save = useAction(() => ["PUT", "branding", { ...b, secondaryColor: b.secondaryColor || null, welcomeMessage: b.welcomeMessage || null, instagramUrl: b.instagramUrl?.trim() || null }], { success: "Marca guardada", onSuccess: () => onSaved?.() });
+  useEffect(() => {
+    if (!data) return;
+    // Antes se guardaba una sola tipografía: pasa a la lista como "Negrita" para poder sumar más estilos
+    const fonts = data.displayFonts?.length ? data.displayFonts : data.displayFontUrl ? [{ url: data.displayFontUrl, weight: 700, italic: false }] : [];
+    setB({ ...data, displayFonts: fonts, welcomeMessage: data.welcomeMessage ?? "" });
+  }, [data]);
+  const save = useAction(() => ["PUT", "branding", { ...b, secondaryColor: b.secondaryColor || null, welcomeMessage: b.welcomeMessage || null, instagramUrl: b.instagramUrl?.trim() || null, displayFonts: b.displayFonts ?? [], displayFontUrl: null }], { success: "Marca guardada", onSuccess: () => onSaved?.() });
   return (
     <form className="grid gap-6 lg:grid-cols-[1fr_300px]" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
       <div className="space-y-4">
@@ -77,7 +84,7 @@ export function BrandForm({ onSaved, submitLabel = "Guardar marca" }: { onSaved?
             ))}
           </div>
         </fieldset>
-        {b.menuTheme === "morros" && <div><span className="label">Tipografía de la carta</span><FontUpload value={b.displayFontUrl ?? null} onChange={(displayFontUrl) => setB({ ...b, displayFontUrl })} /></div>}
+        {b.menuTheme === "morros" && <div><span className="label">Tipografía de la carta</span><FontList fonts={b.displayFonts ?? []} onChange={(displayFonts) => setB({ ...b, displayFonts })} /></div>}
         <button className="btn btn-primary" disabled={save.isPending || !b.displayName}>{submitLabel}</button>
       </div>
       <div><p className="label text-center">Así lo ven tus clientes</p><PhonePreview b={b} /></div>
@@ -85,47 +92,63 @@ export function BrandForm({ onSaved, submitLabel = "Guardar marca" }: { onSaved?
   );
 }
 
-/** Sube la tipografía propia de la marca (por ejemplo RavenHell). Se guarda en el servidor, no en el código. */
-function FontUpload({ value, onChange }: { value: string | null; onChange: (url: string | null) => void }) {
+/** Estilos de la tipografía propia de la marca (por ejemplo RavenHell Medium, Bold y Black).
+ * Se guardan en el servidor, no en el código. Al subir, el grosor se lee del archivo; se puede cambiar a mano. */
+function FontList({ fonts, onChange }: { fonts: BrandFont[]; onChange: (f: BrandFont[]) => void }) {
   const base = useApiBase();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    setReady(false);
-    if (!value || typeof FontFace === "undefined") return;
-    const face = new FontFace("Marca Vista Previa", `url(${value})`);
-    face.load().then((f) => { document.fonts.add(f); setReady(true); }).catch(() => toast("No se pudo leer la tipografía", "error"));
-    return () => { document.fonts.delete(face); };
-  }, [value]);
-  const upload = async (f: File) => {
-    if (f.size > 2 * 1024 * 1024) return toast("La tipografía pesa más de 2 MB", "error");
+  const upload = async (files: File[]) => {
     setBusy(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", f);
-      const r = await fetch(`${base}/uploads`, { method: "POST", body: fd });
-      const j = await r.json();
-      if (!r.ok) throw new ApiError(j.error?.code, j.error?.message ?? "No se pudo subir", r.status);
-      onChange(j.data.url);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "No se pudo subir", "error");
-    } finally {
-      setBusy(false);
-      if (input.current) input.current.value = "";
+    const added: BrandFont[] = [];
+    for (const f of files) {
+      if (f.size > 2 * 1024 * 1024) { toast(`${f.name} pesa más de 2 MB`, "error"); continue; }
+      try {
+        const info = fontInfo(await f.arrayBuffer());
+        const fd = new FormData();
+        fd.append("file", f);
+        const r = await fetch(`${base}/uploads`, { method: "POST", body: fd });
+        const j = await r.json();
+        if (!r.ok) throw new ApiError(j.error?.code, j.error?.message ?? "No se pudo subir", r.status);
+        added.push({ url: j.data.url, weight: info?.weight ?? 400, italic: info?.italic ?? false });
+      } catch (e) {
+        toast(`${f.name}: ${e instanceof Error ? e.message : "No se pudo subir"}`, "error");
+      }
     }
+    if (added.length) onChange([...fonts, ...added].sort((a, b) => a.weight - b.weight).slice(0, 8));
+    setBusy(false);
+    if (input.current) input.current.value = "";
   };
+  const set = (i: number, patch: Partial<BrandFont>) => onChange(fonts.map((f, j) => (j === i ? { ...f, ...patch } : f)));
   return (
-    <div className="flex items-center gap-3">
-      <div className="relative grid h-20 w-40 place-items-center overflow-hidden rounded-2xl bg-soft px-3 text-center">
-        {value ? <span className="text-xl uppercase leading-none" style={{ fontFamily: ready ? '"Marca Vista Previa"' : undefined }}>Ceviches</span> : <span className="text-xs text-muted">Letra de respaldo</span>}
-        {value && <button type="button" className="absolute right-1 top-1 rounded-full bg-white/90 p-0.5" onClick={() => onChange(null)} aria-label="Quitar tipografía"><X size={12} /></button>}
-      </div>
-      <div>
-        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => input.current?.click()}>{busy ? <Spinner /> : <Type size={14} />} Subir tipografía</button>
-        <p className="hint mt-1">TTF, OTF, WOFF o WOFF2 de hasta 2 MB. Se usa en los nombres de los platos y en los botones.</p>
-        <input ref={input} type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-      </div>
+    <div className="space-y-2">
+      {fonts.map((f, i) => (
+        <div key={f.url} className="flex items-center gap-3 rounded-2xl p-2 shadow-[0_0_0_1px_var(--border)]">
+          <FontSample url={f.url} />
+          <select className="input h-10 w-auto flex-1" aria-label="Grosor" value={f.weight} onChange={(e) => set(i, { weight: Number(e.target.value) })}>
+            {Object.entries(FONT_WEIGHTS).map(([w, n]) => <option key={w} value={w}>{n} ({w})</option>)}
+          </select>
+          <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={f.italic} onChange={(e) => set(i, { italic: e.target.checked })} /> Cursiva</label>
+          <button type="button" className="rounded-full p-1.5 hover:bg-soft" onClick={() => onChange(fonts.filter((_, j) => j !== i))} aria-label="Quitar este estilo"><X size={14} /></button>
+        </div>
+      ))}
+      {!fonts.length && <p className="rounded-2xl bg-soft p-3 text-xs text-muted">Sin tipografía propia: la carta usa una letra de respaldo.</p>}
+      <button type="button" className="btn btn-secondary btn-sm" disabled={busy || fonts.length >= 8} onClick={() => input.current?.click()}>{busy ? <Spinner /> : <Type size={14} />} {fonts.length ? "Agregar más estilos" : "Subir tipografía"}</button>
+      <p className="hint">Puedes elegir varios archivos a la vez (por ejemplo Medium, Bold y Black). TTF, OTF, WOFF o WOFF2 de hasta 2 MB cada uno; máximo 8. Los nombres de los platos usan la Negrita (700) y el nombre grande del encabezado la Black (900); si falta alguno se usa el más cercano.</p>
+      <input ref={input} type="file" multiple accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" className="hidden" onChange={(e) => e.target.files?.length && upload([...e.target.files])} />
     </div>
   );
+}
+
+/** Muestra "Ceviches" con la tipografía subida. */
+function FontSample({ url }: { url: string }) {
+  const [family, setFamily] = useState<string | null>(null);
+  useEffect(() => {
+    if (typeof FontFace === "undefined") return;
+    const name = "Vista " + url.replace(/\W/g, "");
+    const face = new FontFace(name, `url(${url})`);
+    face.load().then((f) => { document.fonts.add(f); setFamily(name); }).catch(() => setFamily(null));
+    return () => { document.fonts.delete(face); };
+  }, [url]);
+  return <span className="grid h-10 w-32 shrink-0 place-items-center overflow-hidden rounded-xl bg-soft px-2 text-lg uppercase leading-none" style={{ fontFamily: family ? `"${family}"` : undefined }}>Ceviches</span>;
 }

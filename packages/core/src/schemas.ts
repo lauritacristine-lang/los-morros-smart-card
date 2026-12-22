@@ -139,13 +139,15 @@ export const triviaQuestionIn = z.object({
 export const triviaOpenIn = z.object({ prizePoints: z.coerce.number().int().min(0).max(100000).default(100) });
 export const triviaAnswerIn = z.object({ answers: z.array(z.object({ questionId: uuid, optionIndex: z.coerce.number().int().min(0).max(3) })).max(10) });
 
+const fontUrl = z.string().regex(/^\/files\/[a-f0-9-]{8}-[a-f0-9]{24}\.(ttf|otf|woff2?)$/, "Sube la tipografía desde el panel");
 export const brandingIn = z.object({
   displayName: name,
   primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   secondaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
   logoUrl: z.string().max(500).nullable().optional(),
   coverUrl: z.string().max(500).nullable().optional(),
-  displayFontUrl: z.string().regex(/^\/files\/[a-f0-9-]{8}-[a-f0-9]{24}\.(ttf|otf|woff2?)$/, "Sube la tipografía desde el panel").nullable().optional(),
+  displayFontUrl: fontUrl.nullable().optional(),
+  displayFonts: z.array(z.object({ url: fontUrl, weight: z.coerce.number().int().min(100).max(900).multipleOf(100), italic: z.boolean().default(false) })).max(8, "Máximo 8 estilos de tipografía").optional(),
   instagramUrl: z.string().trim().regex(/^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9._]{1,30}\/?$/, "Pega el enlace de tu perfil, por ejemplo https://www.instagram.com/turestaurante").nullable().optional(),
   welcomeMessage: optText(300),
   menuTheme: z.enum(["crema", "rojo", "verde", "azul", "morado", "cafe", "noche", "plato", "morros"]),

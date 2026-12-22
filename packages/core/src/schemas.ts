@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AppError } from "./errors";
-import { ALLERGENS, PAYMENT_KINDS, PAYMENT_METHOD_KEYS, PRODUCT_TAGS, ROLES, TABLE_SHAPES, TABLE_STATUSES, MODULES } from "@fro/db";
+import { ALLERGENS, PAY_MODES, PAYMENT_KINDS, PAYMENT_METHOD_KEYS, PRODUCT_TAGS, ROLES, TABLE_SHAPES, TABLE_STATUSES, MODULES } from "@fro/db";
 
 const uuid = z.uuid();
 const optText = (max = 500) => z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null));
@@ -104,6 +104,7 @@ export const closeCashIn = z.object({ countedCash: moneyIn, notes: optText(300) 
 export const paymentIn = z.object({
   method: z.enum(PAYMENT_METHOD_KEYS),
   discount: moneyIn.default(0),
+  tip: moneyIn.default(0),
   pin: z.string().max(12).optional(),
 });
 
@@ -219,6 +220,23 @@ export const CALL_REASONS = ["call", "bill", "cutlery", "help"] as const;
 export type CallReason = (typeof CALL_REASONS)[number];
 export const callIn = z.object({ reason: z.enum(CALL_REASONS).default("call") });
 export const helloIn = z.object({ deviceId: z.string().trim().min(8).max(64) });
+/** El comensal pide pagar desde el QR: el monto lo calcula el servidor salvo en "Otro monto" */
+export const payRequestIn = z.object({
+  deviceId: z.string().trim().min(8).max(64),
+  payerName: optText(40),
+  mode: z.enum(PAY_MODES),
+  parts: z.coerce.number().int().min(1).max(60).optional(),
+  amount: moneyIn.optional(),
+  tipPct: z.union([z.literal(0), z.literal(10), z.literal(15)]).optional(),
+  tip: moneyIn.optional(),
+  kind: z.enum(PAYMENT_KINDS),
+});
+export const confirmPayIn = z.object({ method: z.enum(PAYMENT_METHOD_KEYS) });
+export const cashMoveIn = z.object({
+  kind: z.enum(["in", "out"]),
+  amount: moneyIn.refine((n) => n > 0, "El monto debe ser mayor a cero"),
+  reason: z.string().trim().min(2, "Escribe el motivo").max(120),
+});
 export const guestCountIn = z.object({ guests: z.number().int().min(0).max(60).nullable() });
 export const claimPaidIn = z.object({ method: z.enum(PAYMENT_METHOD_KEYS) });
 

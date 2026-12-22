@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
-import { diningTables, orders, printers, qrCodes, stations, tableCartItems, tableGuests, waiterCalls, zones, type Executor } from "@fro/db";
+import { diningTables, orders, payments, printers, qrCodes, stations, tableCartItems, tableGuests, waiterCalls, zones, type Executor } from "@fro/db";
 import { scopedCrud } from "../crud";
 import { AppError, notFound } from "../errors";
 import { audit } from "../events";
@@ -153,7 +153,13 @@ export async function floorView(ctx: TenantContext) {
       .where(and(inBranch(ctx, orders), isNotNull(orders.tableId), ne(orders.payStatus, "paid"), ne(orders.status, "cancelled")))
       .groupBy(orders.tableId),
   ]);
-  const consumo = new Map(debt.map((d) => [d.tableId, Number(d.total)]));
+  // Menos lo que ya abonaron con pago dividido
+  const partial = await ctx.db.select({ tableId: orders.tableId, paid: sql<string>`sum(${payments.amount})` }).from(payments)
+    .innerJoin(orders, eq(orders.id, payments.orderId))
+    .where(and(inBranch(ctx, orders), isNotNull(orders.tableId), ne(orders.payStatus, "paid"), ne(orders.status, "cancelled")))
+    .groupBy(orders.tableId);
+  const paidMap = new Map(partial.map((d) => [d.tableId, Number(d.paid)]));
+  const consumo = new Map(debt.map((d) => [d.tableId, Math.max(0, Math.round((Number(d.total) - (paidMap.get(d.tableId) ?? 0)) * 100) / 100)]));
   const rows = tables.map((t) => ({ ...t, guests: guests.get(t.id) ?? 0, consumo: consumo.get(t.id) ?? 0 }));
   const occupied = rows.filter((t) => t.status !== "free").length;
   const waiting = rows.filter((t) => t.status === "awaiting_payment" || t.status === "bill_requested").length;
@@ -197,6 +203,8 @@ export async function clearTableCarts(tx: Executor, tableIds: string[]) {
   // Termina la visita: se borran los comensales contados y la hora en que se ocupó
   await tx.delete(tableGuests).where(inArray(tableGuests.tableId, tableIds));
   await tx.update(diningTables).set({ occupiedAt: null, guestCount: null }).where(inArray(diningTables.id, tableIds));
+  // Una mesa libre no tiene a quién atender: se cierran sus llamados abiertos (p. ej. "Pide la cuenta" tras cobrar en caja)
+  await tx.update(waiterCalls).set({ attendedAt: new Date() }).where(and(inArray(waiterCalls.tableId, tableIds), isNull(waiterCalls.attendedAt)));
 }
 
 /** El mesero corrige cuántos comensales hay (null vuelve a contar los celulares). */

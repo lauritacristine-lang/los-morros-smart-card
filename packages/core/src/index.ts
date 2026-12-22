@@ -13,6 +13,7 @@ export * as floor from "./modules/floor";
 export * as menu from "./modules/menu";
 export * as ordersSvc from "./modules/orders";
 export * as cash from "./modules/cash";
+export * as bill from "./modules/bill";
 export * as reservationsSvc from "./modules/reservations";
 export * as inventory from "./modules/inventory";
 export * as shiftsSvc from "./modules/shifts";

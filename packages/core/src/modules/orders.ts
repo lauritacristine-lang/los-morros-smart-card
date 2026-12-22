@@ -16,6 +16,7 @@ import { queueKitchenTickets } from "./print";
 import { refreshTableStatus } from "./floor";
 import { categoryOpen, localHHMM } from "./menu";
 import { checkPin, getBranchSettings } from "./settings";
+import { DEFAULT_TZ, todayStart } from "../local-day";
 
 const CHANNEL_MODULE = { qr: "orders", waiter: "waiter_orders", counter: "orders", delivery: "delivery", takeaway: "delivery" } as const;
 
@@ -241,12 +242,8 @@ export async function getOrder(ctx: TenantContext, id: string) {
   return { ...row.o, tableNumber: row.tableNumber, items, history };
 }
 
-const startOfDay = (offset = 0) => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() + offset);
-  return d;
-};
+/** Inicio del día en la hora de la sucursal (el servidor puede estar en UTC) */
+const startOfDay = async (ctx: TenantContext, offset = 0) => todayStart((await getBranchSettings(ctx)).timezone || DEFAULT_TZ, offset);
 const minutes = (a: Date | null, b: Date | null) => (a && b ? (b.getTime() - a.getTime()) / 60000 : null);
 const avg = (xs: (number | null)[]) => {
   const v = xs.filter((x): x is number => x !== null);
@@ -255,8 +252,9 @@ const avg = (xs: (number | null)[]) => {
 
 export async function orderStats(ctx: TenantContext) {
   assertCan(ctx, "orders:read");
-  const today = await ctx.db.select().from(orders).where(and(inBranch(ctx, orders), gte(orders.createdAt, startOfDay()), ne(orders.status, "cancelled")));
-  const yest = await ctx.db.select().from(orders).where(and(inBranch(ctx, orders), gte(orders.createdAt, startOfDay(-1)), sql`${orders.createdAt} < ${startOfDay()}`, ne(orders.status, "cancelled")));
+  const [d0, d1] = await Promise.all([startOfDay(ctx), startOfDay(ctx, -1)]);
+  const today = await ctx.db.select().from(orders).where(and(inBranch(ctx, orders), gte(orders.createdAt, d0), ne(orders.status, "cancelled")));
+  const yest = await ctx.db.select().from(orders).where(and(inBranch(ctx, orders), gte(orders.createdAt, d1), sql`${orders.createdAt} < ${d0}`, ne(orders.status, "cancelled")));
   const sales = (l: typeof today) => fromCents(l.filter((o) => o.payStatus === "paid").reduce((a, o) => a + toCents(o.total), 0));
   return {
     ordersToday: today.length,
@@ -294,7 +292,7 @@ export async function kitchenBoard(ctx: TenantContext, stationId?: string | null
     .filter((t) => t.items.length);
   const urgentMs = settings.kdsUrgentMinutes * 60_000;
   const urgent = tickets.filter((t) => t.status === "in_kitchen" && t.acceptedAt && Date.now() - t.acceptedAt.getTime() > urgentMs);
-  const doneToday = await ctx.db.select().from(orders).where(and(inBranch(ctx, orders), gte(orders.readyAt, startOfDay())));
+  const doneToday = await ctx.db.select().from(orders).where(and(inBranch(ctx, orders), gte(orders.readyAt, await startOfDay(ctx))));
   const pending = tickets.filter((t) => t.status !== "ready");
   const total = doneToday.length + pending.length;
   return {

@@ -15,6 +15,15 @@ const VIDEO_TYPES: Record<string, { ext: string; magic: (b: Buffer) => boolean }
   "video/quicktime": { ext: "mov", magic: (b) => b.subarray(4, 8).toString() === "ftyp" },
   "video/webm": { ext: "webm", magic: (b) => b.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) },
 };
+const FONT_TYPES: Record<string, (b: Buffer) => boolean> = {
+  ttf: (b) => b.subarray(0, 4).equals(Buffer.from([0x00, 0x01, 0x00, 0x00])) || b.subarray(0, 4).toString() === "true",
+  otf: (b) => b.subarray(0, 4).toString() === "OTTO",
+  woff: (b) => b.subarray(0, 4).toString() === "wOFF",
+  woff2: (b) => b.subarray(0, 4).toString() === "wOF2",
+};
+export const MAX_FONT = 2 * 1024 * 1024;
+/** ¿El archivo es una fuente? Los navegadores no siempre mandan el tipo correcto, así que se mira la extensión. */
+export const isFontFile = (file: File) => /\.(ttf|otf|woff2?)$/i.test(file.name) || file.type.startsWith("font/");
 export const MAX_UPLOAD = 5 * 1024 * 1024;
 export const MAX_VIDEO = 30 * 1024 * 1024;
 export const uploadDir = () => process.env.UPLOAD_DIR ?? (process.env.DATA_DIR ? path.join(process.env.DATA_DIR, "uploads") : path.join(repoRoot(), "uploads"));
@@ -40,6 +49,18 @@ export async function saveVideo(file: File, organizationId: string) {
   const buf = Buffer.from(await file.arrayBuffer());
   if (!t.magic(buf)) throw new AppError("VALIDATION_ERROR", "El archivo no es un video válido");
   const name = `${organizationId.slice(0, 8)}-${randomBytes(12).toString("hex")}.${t.ext}`;
+  await fs.mkdir(uploadDir(), { recursive: true });
+  await fs.writeFile(path.join(uploadDir(), name), buf);
+  return `/files/${name}`;
+}
+
+/** Guarda una tipografía de la marca (TTF, OTF, WOFF o WOFF2, máx. 2 MB) validando los bytes reales, no la extensión. */
+export async function saveFont(file: File, organizationId: string) {
+  if (file.size > MAX_FONT) throw new AppError("VALIDATION_ERROR", "La tipografía pesa más de 2 MB");
+  const buf = Buffer.from(await file.arrayBuffer());
+  const ext = Object.keys(FONT_TYPES).find((k) => FONT_TYPES[k](buf));
+  if (!ext) throw new AppError("VALIDATION_ERROR", "El archivo no es una tipografía válida. Usa TTF, OTF, WOFF o WOFF2");
+  const name = `${organizationId.slice(0, 8)}-${randomBytes(12).toString("hex")}.${ext}`;
   await fs.mkdir(uploadDir(), { recursive: true });
   await fs.writeFile(path.join(uploadDir(), name), buf);
   return `/files/${name}`;

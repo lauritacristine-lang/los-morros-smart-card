@@ -8,9 +8,10 @@ import { THEMES } from "./BrandForm";
 import { lineUnit, type CartLine, type MenuProduct } from "./OrderBuilder";
 import { toast } from "./ui/toast";
 import { PayDone, PayFlow, PayWaiting, type MyPayment, type PayAccount } from "./PayFlow";
-import { BottomNav, DishViewer, SearchOverlay, useFavorites, WifiBox, type NavTab } from "./CartaParts";
+import { BottomNav, DishViewer, LmRibbon, MorrosTitle, SearchOverlay, useFavorites, WifiBox, type NavTab } from "./CartaParts";
+import "@/styles/carta-morros.css";
 
-type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
+type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
 type PM = { kind: string; label: string; details: string | null; url: string | null; imageUrl: string | null };
 type Account = PayAccount & { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null; dinerName?: string | null }[] }[]; payStatus: string | null };
 /** Línea del pedido compartido de la mesa (vive en el servidor: todos los celulares de la mesa ven lo mismo). */
@@ -71,6 +72,26 @@ function Avatar({ name }: { name: string | null }) {
 /** Al escanear el QR: nombre opcional para que la mesa sepa quién pidió qué. */
 function Welcome({ brand, table, initial, onDone, theme }: { brand: Brand; table: number; initial: string; onDone: (name: string) => void; theme: { bg: string; fg: string } }) {
   const [name, setName] = useState(initial);
+  if (brand.theme === "morros") return (
+    <main className="morros relative flex min-h-[100dvh] flex-col overflow-hidden !bg-[#07384c] !text-[#eae3dd]">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {brand.coverUrl && <img src={brand.coverUrl} alt="" className="absolute inset-0 size-full object-cover" />}
+      <div className="absolute inset-0 bg-gradient-to-b from-[#07384c]/75 via-[#07384c]/40 to-[#07384c]/95" />
+      <LmRibbon className="absolute left-5 top-0 w-10 drop-shadow" />
+      <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-6 pb-[max(env(safe-area-inset-bottom),2rem)] pt-28 text-center">
+        <p className="m-display text-sm tracking-[0.2em] text-white/80">Mesa {table}</p>
+        <p className="m-script mt-3 text-[2.4rem] leading-none !text-[var(--m-gold)]">Bienvenido a</p>
+        <h1 className="m-retro mt-1 text-[3.6rem] leading-[0.9]">{brand.name.replace(/^restaurantes?\s+/i, "")}</h1>
+        {brand.welcome && <p className="m-serif mt-4 text-xl text-[#eae3dd]/90">{brand.welcome}</p>}
+        <form className="mt-auto flex flex-col text-left" onSubmit={(e) => { e.preventDefault(); onDone(name.trim()); }}>
+          <label className="m-display text-base" htmlFor="diner">¿Cómo te llamas? <span className="m-serif normal-case opacity-70">(opcional)</span></label>
+          <input id="diner" className="mt-2 h-14 w-full rounded-2xl border-0 bg-[#eae3dd] px-4 text-lg text-[#07384c] outline-none ring-0 placeholder:text-[#07384c]/40 focus:ring-2 focus:ring-[var(--m-gold)]" placeholder="Tu nombre" maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} />
+          <p className="m-serif mt-2 flex items-center gap-1.5 text-base text-[#eae3dd]/80"><Users size={15} className="shrink-0" /> Toda la mesa arma un solo pedido. Tu nombre aparece junto a lo que pidas.</p>
+          <button className="m-display mt-6 w-full rounded-2xl bg-[var(--m-red)] py-4 text-xl text-white shadow-[0_10px_30px_-10px_rgba(233,72,42,.8)]">Ver la carta</button>
+        </form>
+      </div>
+    </main>
+  );
   return (
     <main className="flex min-h-screen flex-col" style={{ background: theme.bg, color: theme.fg }}>
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-6 pb-8 pt-16">
@@ -212,7 +233,10 @@ function Trivia({ api, trivia }: { api: string; trivia: NonNullable<TableView["t
 export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "delivery"; api: string; data: TableView | DeliveryView; reload: () => void }) {
   const { brand, menu } = data;
   const theme = THEMES[brand.theme] ?? THEMES.crema;
-  const cur = (n: number) => money(n, brand.currency, brand.locale);
+  // Estilo "Los Morros": letra de cartel, cursiva dorada y precios con línea de puntos, como su menú impreso
+  const M = brand.theme === "morros";
+  // En el estilo Los Morros los precios enteros van sin centavos, como en su menú impreso ($249)
+  const cur = (n: number) => { const t = money(n, brand.currency, brand.locale); return M && Number.isInteger(Number(n)) ? t.replace(/[.,]00(?=\D*$)/, "") : t; };
   const [cat, setCat] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [picking, setPicking] = useState<MenuProduct | null>(null);
@@ -269,6 +293,15 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const visible = menu.products.filter((p) => !cat || p.categoryId === cat);
 
   useEffect(() => { document.documentElement.style.setProperty("--brand-500", brand.primaryColor); }, [brand.primaryColor]);
+  // Tipografía propia de la marca (subida en Ajustes → Marca): reemplaza la letra de los nombres y títulos
+  const fontUrl = brand.displayFontUrl;
+  useEffect(() => {
+    if (!fontUrl) return;
+    const el = document.createElement("style");
+    el.textContent = `@font-face{font-family:"Morros Display";src:url("${fontUrl}");font-weight:100 900;font-display:swap}`;
+    document.head.appendChild(el);
+    return () => el.remove();
+  }, [fontUrl]);
   useEffect(() => {
     if (mode !== "table") return;
     setDiner(localStorage.getItem(DINER_KEY) ?? "");
@@ -368,7 +401,29 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   };
   const catName = (id: string | null) => menu.categories.find((c) => c.id === id)?.name ?? null;
 
-  const Product = ({ p, list }: { p: MenuProduct; list?: MenuProduct[] }) => (
+  const Product = ({ p, list }: { p: MenuProduct; list?: MenuProduct[] }) => M ? (
+    <div role="button" tabIndex={0} onClick={() => openDish(p, list)} onKeyDown={(e) => e.key === "Enter" && openDish(p, list)}
+      className={`flex w-full cursor-pointer gap-3 py-3 text-left ${p.isAvailable ? "" : "opacity-50"}`}>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-end gap-2">
+          <span className="m-display text-[1.2rem] leading-[1.05]">{p.name}{p.spicyLevel ? <span className="ml-1 text-sm">{"🌶".repeat(p.spicyLevel)}</span> : null}</span>
+          <span className="m-leader" />
+          <span className="m-serif shrink-0 text-[1.15rem] font-semibold">{p.isAvailable ? cur(p.price) : "Agotado"}</span>
+        </span>
+        {p.description && <span className="m-serif mt-1 line-clamp-3 block text-[1.06rem] leading-snug text-[#07384c]">{p.description}</span>}
+        {(p.rating || p.videoUrl) && <span className="mt-1 flex items-center gap-2 text-xs text-[#07384c]">
+          {p.rating && <span className="inline-flex items-center gap-1"><Star size={12} className="fill-[var(--m-gold)] text-[var(--m-gold)]" /> {p.rating.avg.toFixed(1)} ({p.rating.count})</span>}
+          {p.videoUrl && <span className="inline-flex items-center gap-0.5"><Play size={11} className="fill-current" /> Video</span>}
+        </span>}
+      </span>
+      {(p.photoUrl || (p.isAvailable && canOrder)) && <span className="relative shrink-0 self-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {p.photoUrl ? <img src={p.photoUrl} alt="" className="size-[84px] rounded-[18px] object-cover shadow-[0_6px_16px_-8px_rgba(28,23,20,.55)]" /> : <span className="block size-9" />}
+        {p.isAvailable && canOrder && <button type="button" aria-label={`Agregar ${p.name}`} onClick={(e) => { e.stopPropagation(); tap(p); }}
+          className={`grid size-9 place-items-center rounded-full bg-[var(--m-red)] text-white shadow-lg ring-[3px] ring-[var(--m-bg)] ${p.photoUrl ? "absolute -bottom-2 -right-2" : "absolute bottom-0 right-0"}`}><Plus size={18} strokeWidth={2.6} /></button>}
+      </span>}
+    </div>
+  ) : (
     <div role="button" tabIndex={0} onClick={() => openDish(p, list)} onKeyDown={(e) => e.key === "Enter" && openDish(p, list)} className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl p-2.5 text-left ${p.isAvailable ? "" : "opacity-50"}`} style={{ background: "rgba(127,127,127,.08)" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {p.photoUrl ? <img src={p.photoUrl} alt="" className={`size-20 shrink-0 object-cover ${brand.theme === "plato" ? "rounded-full" : "rounded-xl"}`} /> : null}
@@ -395,8 +450,34 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   );
 
   return (
-    <div className={`min-h-screen ${tv ? "pb-52" : "pb-28"}`} style={{ background: theme.bg, color: theme.fg }}>
+    <div className={`min-h-screen ${tv ? "pb-52" : "pb-28"} ${M ? "morros" : ""}`} style={M ? undefined : { background: theme.bg, color: theme.fg }}>
       <div className="relative mx-auto max-w-md">
+        {M ? <>
+          <div className="relative h-[27rem] overflow-hidden rounded-b-[2rem] bg-[#07384c] text-[#eae3dd]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {brand.coverUrl && <img src={brand.coverUrl} alt="" className="absolute inset-0 size-full object-cover" />}
+            <div className="absolute inset-0 bg-gradient-to-b from-[#07384c]/60 via-transparent to-[#07384c]/90" />
+            <LmRibbon className="absolute left-4 top-0 w-9 drop-shadow" />
+            <div className="absolute inset-x-0 top-0 flex items-center justify-end gap-2 p-3 pl-16">
+              {tv && <button type="button" onClick={() => tv.wifi && setSheet("wifi")} disabled={!tv.wifi} aria-label={tv.wifi ? "Ver el WiFi de la mesa" : undefined}
+                className="inline-flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-xs font-medium backdrop-blur">
+                {tv.wifi && <Wifi size={14} />} Mesa {tv.table.number}{tv.table.zone ? ` · ${tv.table.zone}` : ""}
+              </button>}
+              <button type="button" aria-label="Buscar en la carta" onClick={() => setSearching(true)} className="grid size-9 place-items-center rounded-full bg-black/45 backdrop-blur"><Search size={17} /></button>
+            </div>
+            <div className="absolute inset-x-0 bottom-0 px-5 pb-6 text-center">
+              {tv && <button type="button" onClick={() => setWelcomed(false)} className="m-display mb-3 inline-flex items-center gap-1.5 rounded-md bg-[var(--m-red)] px-2.5 py-1 text-sm">
+                {diner ? `Hola, ${diner}` : "Escribe tu nombre"} <Pencil size={11} className="opacity-80" />
+              </button>}
+              <p className="m-script text-[2.3rem] leading-none !text-[var(--m-gold)]">Lo mejor de</p>
+              <h1 className="m-retro mt-1 text-[3.4rem] leading-[0.9]">{brand.name.replace(/^restaurantes?\s+/i, "")}</h1>
+              <p className="m-serif mt-3 text-lg text-[#eae3dd]/90">{brand.welcome ?? (tv ? "Pide desde la mesa y paga cuando quieras" : "Pedidos a domicilio y para llevar")}</p>
+            </div>
+          </div>
+          <div className="px-4">
+            {tv?.table.closed && brand.isOpen ? <p className="m-serif mt-4 rounded-2xl bg-[var(--m-paper)] px-4 py-3 text-base">Tu mesa aún no está abierta. Pide a tu mesero que la abra para ordenar desde aquí. Mientras, puedes ver la carta o llamarlo.</p> : !canOrder && <p className="m-serif mt-4 rounded-2xl bg-[var(--m-paper)] px-4 py-3 text-base">En este momento no estamos recibiendo pedidos. Puedes ver la carta.</p>}
+          </div>
+        </> : <>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {brand.coverUrl ? <img src={brand.coverUrl} alt="" className="h-40 w-full object-cover" /> : <div className="h-28" style={{ background: brand.primaryColor }} />}
         <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3">
@@ -415,26 +496,52 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
           {brand.welcome && <p className="mt-2 text-sm">{brand.welcome}</p>}
           {tv?.table.closed && brand.isOpen ? <p className="mt-3 rounded-xl bg-black/5 px-3 py-2 text-sm">Tu mesa aún no está abierta. Pide a tu mesero que la abra para ordenar desde aquí. Mientras, puedes ver la carta o llamarlo.</p> : !canOrder && <p className="mt-3 rounded-xl bg-black/5 px-3 py-2 text-sm">En este momento no estamos recibiendo pedidos. Puedes ver la carta.</p>}
           {mode === "delivery" && (data as DeliveryView).delivery.hours && <p className="mt-2 text-xs opacity-70">Horario: {(data as DeliveryView).delivery.hours}{(data as DeliveryView).delivery.zones ? ` · Zonas: ${(data as DeliveryView).delivery.zones}` : ""}</p>}
+        </div>
+        </>}
+        <div className="px-4">
 
           {tv && calls.length > 0 && (
-            <button onClick={() => setSheet("waiter")} className="mt-3 flex w-full items-center gap-3 rounded-2xl bg-amber-50 px-4 py-2.5 text-left text-sm text-amber-900 ring-1 ring-amber-200">
+            <button onClick={() => setSheet("waiter")} className={`mt-3 flex w-full items-center gap-3 rounded-2xl px-4 py-2.5 text-left text-sm ${M ? "bg-[#07384c] text-[#eae3dd]" : "bg-amber-50 text-amber-900 ring-1 ring-amber-200"}`}>
               <Bell size={16} className="shrink-0 animate-pulse" />
               <span className="min-w-0 flex-1 truncate">Avisamos al mesero · {callLabel(calls[0].reason)}{calls.length > 1 ? ` y ${calls.length - 1} más` : ""}</span>
               <b className="font-mono"><Since from={calls[0].createdAt} /></b>
             </button>
           )}
           {tv && acct && acct.remaining > 0 && (
-            <button onClick={() => setSheet("account")} className="mt-3 flex w-full items-center justify-between rounded-2xl bg-white/80 px-4 py-2.5 text-sm text-ink shadow-sm">
+            <button onClick={() => setSheet("account")} className={`mt-3 flex w-full items-center justify-between rounded-2xl px-4 py-2.5 text-sm shadow-sm ${M ? "bg-[var(--m-paper)] text-[#07384c] ring-1 ring-[#07384c]/10" : "bg-white/80 text-ink"}`}>
               <span className="inline-flex items-center gap-2"><Receipt size={16} /> Cuenta de la mesa</span><b>{cur(acct.remaining)}</b>
             </button>
           )}
           {tv?.trivia && <div className="mt-4"><Trivia api={api} trivia={tv.trivia} /></div>}
 
+          {M ? (
+            <div className="sticky top-0 z-10 -mx-4 mt-4 flex gap-2 overflow-x-auto bg-[var(--m-bg)]/95 px-4 py-2.5 backdrop-blur [scrollbar-width:none]">
+              {[{ id: null as string | null, name: "Todo" }, ...menu.categories].map((c) => {
+                const on = cat === c.id;
+                return <button key={c.id ?? "all"} onClick={() => setCat(c.id)} className={`m-display shrink-0 rounded-full border-2 px-3.5 pb-1 pt-1.5 text-[0.95rem] leading-none transition ${on ? "border-[var(--m-red)] bg-[var(--m-red)] text-white" : "border-[#07384c]/15 text-[#07384c]"}`}>{c.name}</button>;
+              })}
+            </div>
+          ) : (
           <div className="sticky top-0 z-10 -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 py-2" style={{ background: theme.bg }}>
             <button onClick={() => setCat(null)} className="shrink-0 rounded-full px-3 py-1.5 text-sm" style={!cat ? { background: brand.primaryColor, color: "white" } : { background: "rgba(127,127,127,.15)" }}>Todos</button>
             {menu.categories.map((c) => <button key={c.id} onClick={() => setCat(c.id)} className="shrink-0 rounded-full px-3 py-1.5 text-sm" style={cat === c.id ? { background: brand.primaryColor, color: "white" } : { background: "rgba(127,127,127,.15)" }}>{c.name}</button>)}
           </div>
-          {!cat && top.length > 0 && <>
+          )}
+          {!cat && top.length > 0 && M && <>
+            <MorrosTitle>Lo más pedido</MorrosTitle>
+            <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none]">{top.map((p) => (
+              <div key={p.id} role="button" tabIndex={0} onClick={() => openDish(p, top)} onKeyDown={(e) => e.key === "Enter" && openDish(p, top)}
+                className="relative h-64 w-48 shrink-0 cursor-pointer snap-start overflow-hidden rounded-[22px] bg-[#07384c] text-white shadow-[0_14px_30px_-16px_rgba(28,23,20,.7)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {p.photoUrl && <img src={p.photoUrl} alt="" className="absolute inset-0 size-full object-cover" />}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+                <span className="m-display absolute right-3 top-3 rounded-full bg-[var(--m-red)] px-2.5 pb-0.5 pt-1 text-sm">{cur(p.price)}</span>
+                <span className="m-display m-tag absolute bottom-4 left-0 max-w-[85%] bg-[var(--m-paper)] py-1.5 pl-3 pr-5 text-[1.05rem] leading-none text-[#07384c]">{p.name}</span>
+                {canOrder && <button type="button" aria-label={`Agregar ${p.name}`} onClick={(e) => { e.stopPropagation(); tap(p); }} className="absolute bottom-3 right-3 grid size-9 place-items-center rounded-full bg-[var(--m-red)] text-white shadow-lg"><Plus size={18} strokeWidth={2.6} /></button>}
+              </div>
+            ))}</div>
+          </>}
+          {!cat && top.length > 0 && !M && <>
             <p className="mb-2 mt-4 text-xs font-bold tracking-wider opacity-70">LO MÁS PEDIDO</p>
             <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1">{top.map((p) => (
               <div key={p.id} role="button" tabIndex={0} onClick={() => openDish(p, top)} onKeyDown={(e) => e.key === "Enter" && openDish(p, top)}
@@ -448,7 +555,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
             ))}</div>
           </>}
           {!cat && tv && again.length > 0 && <>
-            <p className="mb-2 mt-5 flex items-center gap-1.5 text-xs font-bold tracking-wider opacity-70"><RotateCcw size={13} /> PEDIR OTRA VEZ</p>
+            {M ? <MorrosTitle small>Pedir otra vez</MorrosTitle> : <p className="mb-2 mt-5 flex items-center gap-1.5 text-xs font-bold tracking-wider opacity-70"><RotateCcw size={13} /> PEDIR OTRA VEZ</p>}
             <div className="space-y-2">{again.map(({ p, who }) => (
               <div key={p.id} className="flex items-center gap-3 rounded-2xl p-2.5" style={{ background: "rgba(127,127,127,.08)" }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -459,12 +566,12 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
             ))}</div>
           </>}
           {!cat && favList.length > 0 && <>
-            <p className="mb-2 mt-5 flex items-center gap-1.5 text-xs font-bold tracking-wider opacity-70"><Heart size={13} /> TUS FAVORITOS</p>
-            <div className="space-y-2">{favList.map((p) => <Product key={p.id} p={p} list={favList} />)}</div>
+            {M ? <MorrosTitle small>Tus favoritos</MorrosTitle> : <p className="mb-2 mt-5 flex items-center gap-1.5 text-xs font-bold tracking-wider opacity-70"><Heart size={13} /> TUS FAVORITOS</p>}
+            <div className={M ? "divide-y divide-dashed divide-[#07384c]/15" : "space-y-2"}>{favList.map((p) => <Product key={p.id} p={p} list={favList} />)}</div>
           </>}
           {menu.categories.filter((c) => !cat || c.id === cat).map((c) => {
             const ps = visible.filter((p) => p.categoryId === c.id);
-            return ps.length ? <section key={c.id}><p className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider opacity-70">{c.name}</p><div className="space-y-2">{ps.map((p) => <Product key={p.id} p={p} list={ps} />)}</div></section> : null;
+            return ps.length ? <section key={c.id}>{M ? <MorrosTitle>{c.name}</MorrosTitle> : <p className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider opacity-70">{c.name}</p>}<div className={M ? "divide-y divide-dashed divide-[#07384c]/15" : "space-y-2"}>{ps.map((p) => <Product key={p.id} p={p} list={ps} />)}</div></section> : null;
           })}
         </div>
       </div>
@@ -479,7 +586,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
             </button>
           )}
           {count > 0 && (
-          <button onClick={() => setSheet("cart")} className="mx-auto flex w-full max-w-md items-center justify-between rounded-2xl px-5 py-4 font-semibold text-white shadow-xl" style={{ background: brand.primaryColor }}>
+          <button onClick={() => setSheet("cart")} className={`mx-auto flex w-full max-w-md items-center justify-between rounded-2xl px-5 py-4 font-semibold text-white shadow-xl ${M ? "m-display text-lg" : ""}`} style={{ background: M ? "#f12736" : brand.primaryColor }}>
             <span className="flex items-center gap-2"><ShoppingBag size={18} /> {tv ? "Pedido de la mesa" : "Ver pedido"} ({count})</span><span>{cur(total)}</span>
           </button>
           )}
@@ -488,11 +595,11 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
 
       {detail && viewer && (
         <DishViewer list={viewer.ids.map((id) => byId.get(id)).filter((x): x is MenuProduct => !!x)} index={viewer.i} onIndex={(i) => setViewer({ ...viewer, i })} onClose={() => setViewer(null)}
-          category={catName(detail.categoryId)} color={brand.primaryColor} canAdd={canOrder} onAdd={(x) => tap(x)} fav={favs.includes(detail.id)} onFav={() => toggleFav(detail.id)}
+          category={catName(detail.categoryId)} color={M ? "#f12736" : brand.primaryColor} morros={M} canAdd={canOrder} onAdd={(x) => tap(x)} fav={favs.includes(detail.id)} onFav={() => toggleFav(detail.id)}
           price={(x) => (x.isAvailable ? cur(x.price) : "Agotado")}>
-          <p className="text-lg font-semibold">{detail.isAvailable ? cur(detail.price) : "Agotado"} {detail.compareAtPrice ? <s className="ml-1 text-sm text-muted">{cur(detail.compareAtPrice)}</s> : null} {detail.spicyLevel ? "🌶".repeat(detail.spicyLevel) : ""}</p>
+          <p className={M ? "m-display text-2xl text-[var(--m-red)]" : "text-lg font-semibold"}>{detail.isAvailable ? cur(detail.price) : "Agotado"} {detail.compareAtPrice ? <s className="ml-1 text-sm text-muted">{cur(detail.compareAtPrice)}</s> : null} {detail.spicyLevel ? "🌶".repeat(detail.spicyLevel) : ""}</p>
           {detail.rating && <p className="mt-1 flex items-center gap-2 text-sm"><Stars value={detail.rating.avg} size={14} /> <span className="font-medium">{detail.rating.avg.toFixed(1)}</span> <span className="text-muted">· {detail.rating.count} {detail.rating.count === 1 ? "reseña" : "reseñas"}</span></p>}
-          {detail.description && <p className="mt-2 text-sm text-muted">{detail.description}</p>}
+          {detail.description && <p className={M ? "m-serif mt-2 text-[1.2rem] leading-snug text-[#07384c]" : "mt-2 text-sm text-muted"}>{detail.description}</p>}
           {!!detail.ingredients?.length && <><p className="label mt-4">Ingredientes</p><div className="flex flex-wrap gap-1.5">{detail.ingredients.map((i) => <span key={i} className="chip bg-soft py-1">{i}</span>)}</div></>}
           {!!detail.allergens?.length && <p className="mt-3 text-xs text-muted">Contiene: {detail.allergens.map((a) => ALLERGEN[a] ?? a).join(", ")}</p>}
           {tv?.reviewableProductIds?.includes(detail.id) && !rated.includes(detail.id) && <RateProduct api={api} productId={detail.id} onDone={() => { setRated([...rated, detail.id]); reload(); }} />}
@@ -511,7 +618,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
       )}
 
       {searching && <SearchOverlay products={menu.products} categories={menu.categories} theme={theme} onClose={() => setSearching(false)} render={(p, list) => <Product key={p.id} p={p} list={list} />} />}
-      {tv && <BottomNav active={navActive} color={brand.primaryColor} onTab={onTab} badges={{ orders: !!active, waiter: calls.length > 0, account: !!acct && acct.remaining > 0 }} />}
+      {tv && <BottomNav dark={M} active={navActive} color={M ? "#f12736" : brand.primaryColor} onTab={onTab} badges={{ orders: !!active, waiter: calls.length > 0, account: !!acct && acct.remaining > 0 }} />}
       {sheet === "wifi" && tv?.wifi && <Sheet title="WiFi de la mesa" onClose={() => setSheet(null)}><WifiBox name={tv.wifi.name} password={tv.wifi.password} /></Sheet>}
 
       {picking && (

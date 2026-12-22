@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Check, ChefHat, Copy, Heart, LifeBuoy, RotateCcw, Search, Wifi, Minus, Pencil, Play, Plus, Receipt, ShoppingBag, Star, Trophy, Users, UtensilsCrossed, X } from "lucide-react";
+import { Bell, Check, ChefHat, ChevronRight, Copy, Heart, LifeBuoy, RotateCcw, Search, Wifi, Minus, Pencil, Play, Plus, Receipt, ShoppingBag, Star, Trophy, Users, UtensilsCrossed, X } from "lucide-react";
 import { request } from "@/lib/client";
 import { money } from "@/lib/format";
 import { ALLERGEN, ORDER_STATUS } from "@/i18n/es";
@@ -11,7 +11,7 @@ import { PayDone, PayFlow, PayWaiting, type MyPayment, type PayAccount } from ".
 import { BottomNav, DishViewer, LmRibbon, MorrosTitle, SearchOverlay, useFavorites, WifiBox, type NavTab } from "./CartaParts";
 import "@/styles/carta-morros.css";
 
-type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
+type Brand = { name: string; primaryColor: string; logoUrl: string | null; coverUrl: string | null; displayFontUrl?: string | null; instagramUrl?: string | null; welcome: string | null; theme: string; currency: string; locale: string; isOpen: boolean };
 type PM = { kind: string; label: string; details: string | null; url: string | null; imageUrl: string | null };
 type Account = PayAccount & { orders: { number: number; status: string; total: number; items: { name: string; qty: number; lineTotal: number; variantName: string | null; dinerName?: string | null }[] }[]; payStatus: string | null };
 /** Línea del pedido compartido de la mesa (vive en el servidor: todos los celulares de la mesa ven lo mismo). */
@@ -408,10 +408,10 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
         <span className="flex items-end gap-2">
           <span className="m-display text-[1.2rem] leading-[1.05]">{p.name}{p.spicyLevel ? <span className="ml-1 text-sm">{"🌶".repeat(p.spicyLevel)}</span> : null}</span>
           <span className="m-leader" />
-          <span className="m-serif shrink-0 text-[1.15rem] font-semibold">{p.isAvailable ? cur(p.price) : "Agotado"}</span>
+          <span className="m-serif shrink-0 text-[1.15rem] font-semibold text-[var(--m-text)]">{p.isAvailable ? cur(p.price) : "Agotado"}</span>
         </span>
-        {p.description && <span className="m-serif mt-1 line-clamp-3 block text-[1.06rem] leading-snug text-[#07384c]">{p.description}</span>}
-        {(p.rating || p.videoUrl) && <span className="mt-1 flex items-center gap-2 text-xs text-[#07384c]">
+        {p.description && <span className="m-serif mt-1 line-clamp-3 block text-[1.06rem] leading-snug text-[var(--m-text)]">{p.description}</span>}
+        {(p.rating || p.videoUrl) && <span className="mt-1 flex items-center gap-2 text-xs text-[var(--m-text)]">
           {p.rating && <span className="inline-flex items-center gap-1"><Star size={12} className="fill-[var(--m-gold)] text-[var(--m-gold)]" /> {p.rating.avg.toFixed(1)} ({p.rating.count})</span>}
           {p.videoUrl && <span className="inline-flex items-center gap-0.5"><Play size={11} className="fill-current" /> Video</span>}
         </span>}
@@ -463,6 +463,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
                 className="inline-flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-xs font-medium backdrop-blur">
                 {tv.wifi && <Wifi size={14} />} Mesa {tv.table.number}{tv.table.zone ? ` · ${tv.table.zone}` : ""}
               </button>}
+              {brand.instagramUrl && <a href={brand.instagramUrl} target="_blank" rel="noopener noreferrer" aria-label="Instagram del restaurante" className="grid size-9 place-items-center rounded-full bg-black/45 backdrop-blur"><InstagramIcon size={17} /></a>}
               <button type="button" aria-label="Buscar en la carta" onClick={() => setSearching(true)} className="grid size-9 place-items-center rounded-full bg-black/45 backdrop-blur"><Search size={17} /></button>
             </div>
             <div className="absolute inset-x-0 bottom-0 px-5 pb-6 text-center">
@@ -475,7 +476,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
             </div>
           </div>
           <div className="px-4">
-            {tv?.table.closed && brand.isOpen ? <p className="m-serif mt-4 rounded-2xl bg-[var(--m-paper)] px-4 py-3 text-base">Tu mesa aún no está abierta. Pide a tu mesero que la abra para ordenar desde aquí. Mientras, puedes ver la carta o llamarlo.</p> : !canOrder && <p className="m-serif mt-4 rounded-2xl bg-[var(--m-paper)] px-4 py-3 text-base">En este momento no estamos recibiendo pedidos. Puedes ver la carta.</p>}
+            {tv?.table.closed && brand.isOpen ? <p className="m-serif mt-4 rounded-2xl bg-[var(--m-paper)] px-4 py-3 text-base text-[var(--m-text)]">Tu mesa aún no está abierta. Pide a tu mesero que la abra para ordenar desde aquí. Mientras, puedes ver la carta o llamarlo.</p> : !canOrder && <p className="m-serif mt-4 rounded-2xl bg-[var(--m-paper)] px-4 py-3 text-base text-[var(--m-text)]">En este momento no estamos recibiendo pedidos. Puedes ver la carta.</p>}
           </div>
         </> : <>
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -599,8 +600,9 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
           price={(x) => (x.isAvailable ? cur(x.price) : "Agotado")}>
           <p className={M ? "m-display text-2xl text-[var(--m-red)]" : "text-lg font-semibold"}>{detail.isAvailable ? cur(detail.price) : "Agotado"} {detail.compareAtPrice ? <s className="ml-1 text-sm text-muted">{cur(detail.compareAtPrice)}</s> : null} {detail.spicyLevel ? "🌶".repeat(detail.spicyLevel) : ""}</p>
           {detail.rating && <p className="mt-1 flex items-center gap-2 text-sm"><Stars value={detail.rating.avg} size={14} /> <span className="font-medium">{detail.rating.avg.toFixed(1)}</span> <span className="text-muted">· {detail.rating.count} {detail.rating.count === 1 ? "reseña" : "reseñas"}</span></p>}
-          {detail.description && <p className={M ? "m-serif mt-2 text-[1.2rem] leading-snug text-[#07384c]" : "mt-2 text-sm text-muted"}>{detail.description}</p>}
-          {!!detail.ingredients?.length && <><p className="label mt-4">Ingredientes</p><div className="flex flex-wrap gap-1.5">{detail.ingredients.map((i) => <span key={i} className="chip bg-soft py-1">{i}</span>)}</div></>}
+          {detail.description && <p className={M ? "m-serif mt-2 text-[1.2rem] leading-snug text-[var(--m-text)]" : "mt-2 text-sm text-muted"}>{detail.description}</p>}
+          {!!detail.ingredients?.length && <><p className={M ? "m-display mt-5 text-base text-[#07384c]" : "label mt-4"}>Ingredientes</p><div className={`flex flex-wrap gap-1.5 ${M ? "mt-2" : ""}`}>{detail.ingredients.map((i) => <span key={i} className={M ? "m-serif rounded-full bg-[var(--m-paper)] px-3 py-1 text-[1.05rem] text-[var(--m-text)] ring-1 ring-[#07384c]/10" : "chip bg-soft py-1"}>{i}</span>)}</div></>}
+          {brand.instagramUrl && <InstagramLink url={brand.instagramUrl} morros={M} video={!!detail.videoUrl} />}
           {!!detail.allergens?.length && <p className="mt-3 text-xs text-muted">Contiene: {detail.allergens.map((a) => ALLERGEN[a] ?? a).join(", ")}</p>}
           {tv?.reviewableProductIds?.includes(detail.id) && !rated.includes(detail.id) && <RateProduct api={api} productId={detail.id} onDone={() => { setRated([...rated, detail.id]); reload(); }} />}
           {!!detail.rating?.recent.length && (
@@ -820,5 +822,30 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
         </Sheet>
       )}
     </div>
+  );
+}
+
+/** Logo de Instagram (lucide ya no trae íconos de marcas). */
+function InstagramIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" /><circle cx="12" cy="12" r="4.2" /><circle cx="17.4" cy="6.6" r="0.6" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Enlace al Instagram del restaurante en la ficha del plato. */
+function InstagramLink({ url, morros, video }: { url: string; morros: boolean; video: boolean }) {
+  const handle = "@" + url.replace(/\/+$/, "").split("/").pop();
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer"
+      className={`mt-5 flex items-center gap-3 rounded-2xl px-4 py-3 ${morros ? "bg-[var(--m-paper)] text-[#07384c] ring-1 ring-[#07384c]/10" : "bg-soft"}`}>
+      <span className={`grid size-10 shrink-0 place-items-center rounded-full text-white ${morros ? "bg-[var(--m-red)]" : "bg-ink"}`}><InstagramIcon size={19} /></span>
+      <span className="min-w-0 flex-1">
+        <span className={`block ${morros ? "m-display text-base" : "text-sm font-semibold"}`}>{video ? "Más videos en Instagram" : "Síguenos en Instagram"}</span>
+        <span className={`block truncate ${morros ? "m-serif text-base text-[var(--m-text)]" : "text-xs text-muted"}`}>{handle}</span>
+      </span>
+      <ChevronRight size={18} className="shrink-0 opacity-60" />
+    </a>
   );
 }

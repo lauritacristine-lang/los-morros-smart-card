@@ -13,6 +13,7 @@ export const THEMES: Record<string, { label: string; desc: string; bg: string; f
   cafe: { label: "Café", desc: "Café, crema y letra redonda.", bg: "#f8f3ee", fg: "#4a2c17" },
   noche: { label: "Noche", desc: "Fondo oscuro, fotos grandes y letra alta.", bg: "#121417", fg: "#f5f5f5" },
   plato: { label: "Plato", desc: "Blanco, platos redondos y uno a la vez.", bg: "#ffffff", fg: "#111111" },
+  morros: { label: "Los Morros", desc: "Marisquería retro: crema, rojo, letra de cartel y cursiva dorada.", bg: "#ebe3dc", fg: "#1c1714" },
 };
 
 type Brand = { displayName: string; primaryColor: string; secondaryColor: string | null; logoUrl: string | null; coverUrl: string | null; welcomeMessage: string | null; menuTheme: string };

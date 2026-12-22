@@ -13,3 +13,6 @@ test-results/
 *.tsbuildinfo
 next-env.d.ts
 /uploads/
+
+# Fuentes con licencia comercial de cada marca: no se suben al repositorio público
+apps/web/public/fonts/marca/

@@ -42,3 +42,6 @@ El pedido del QR entra en **Pedidos › Recibidos**. El encargado lo revisa y to
 - **Tiempo en mesa:** `dining_tables.occupied_at` se pone al ocupar la mesa y se borra al liberarla.
 - **Comensales:** cada celular que abre la carta de la mesa cuenta una vez (`table_guests`, por un id guardado en el celular). El mesero puede corregir el número (`guest_count`) o volver a contar por QR. Al liberar la mesa se reinicia.
 - No copiamos de DeepPilot que el contador de la mesa cuente desde el llamado y no desde que se sentaron: el plano muestra el contador del llamado y el detalle el tiempo en mesa.
+
+## D29 — Los días se cortan con la hora de la sucursal, no la del servidor
+El servidor (SiteGround, GitHub) puede correr en UTC. Si "hoy" se calcula con su reloj, en México todo lo de después de las 6 p. m. cae en el día siguiente. Reportes, Inicio (hoy vs ayer), cifras de Pedidos, "Avance de hoy" de Cocina y el filtro de cierres de caja usan `local-day.ts` con la zona horaria de la sucursal (Ajustes → País, moneda y formato).

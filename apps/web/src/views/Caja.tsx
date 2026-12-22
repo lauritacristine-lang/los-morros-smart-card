@@ -1,14 +1,20 @@
 "use client";
 import { useState } from "react";
-import { Banknote, HandCoins, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Banknote, Coins, HandCoins, Wallet } from "lucide-react";
 import { request, useAction, useApi, useApiBase, useShell } from "@/lib/client";
+import { PendingPaymentList } from "@/components/PendingPayments";
 import { toast } from "@/components/ui/toast";
 import { money, fmtDate } from "@/lib/format";
 import { CHANNEL, ORDER_STATUS, PAY_METHOD } from "@/i18n/es";
 import { Empty, Field, HowItWorks, Kpi, Loading, PageHeader, usePinPrompt } from "@/components/ui/primitives";
 
-type Summary = { session: { id: string; openingCash: number; openedAt: string } | null; byMethod: Record<string, number>; total: number; expectedCash: number; count: number };
-type Unpaid = { id: string; number: number; channel: string; status: string; payStatus: string; claimedMethod: string | null; total: number; tableNumber: number | null; customerName: string | null };
+type Movement = { id: string; kind: "in" | "out"; amount: number; reason: string; createdAt: string };
+type Summary = {
+  session: { id: string; openingCash: number; openedAt: string } | null;
+  byMethod: Record<string, number>; countByMethod: Record<string, number>; tipsByMethod: Record<string, number>;
+  tips: number; total: number; expectedCash: number; count: number; movements: Movement[]; cashIn: number; cashOut: number;
+};
+type Unpaid = { id: string; number: number; channel: string; status: string; payStatus: string; claimedMethod: string | null; total: number; paid: number; tableNumber: number | null; customerName: string | null };
 type Closing = { id: string; openedAt: string; closedAt: string; openingCash: number; expectedCash: number; countedCash: number; notes: string | null };
 
 function Charge({ o, cur }: { o: Unpaid; cur: string }) {
@@ -23,12 +29,14 @@ function Charge({ o, cur }: { o: Unpaid; cur: string }) {
     onSuccess: (r) => toast(r.pointsEarned ? `Cuenta #${o.number} cobrada · +${r.pointsEarned} puntos` : `Cuenta #${o.number} cobrada`, "success"),
   });
   const d = Number(discount) || 0;
+  // Si la mesa ya abonó una parte con pago dividido, se cobra lo que falta
+  const due = Math.round((Number(o.total) - Number(o.paid ?? 0)) * 100) / 100;
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
       {pin.node}
       <div>
         <p className="font-medium">#{o.number} · {o.tableNumber ? `Mesa ${o.tableNumber}` : o.customerName ?? CHANNEL[o.channel]}</p>
-        <p className="text-xs text-muted">{ORDER_STATUS[o.status]}{o.payStatus === "claimed" ? ` · el cliente avisó que pagó (${PAY_METHOD[o.claimedMethod ?? ""] ?? ""})` : ""}</p>
+        <p className="text-xs text-muted">{ORDER_STATUS[o.status]}{o.payStatus === "claimed" ? ` · el cliente avisó que pagó (${PAY_METHOD[o.claimedMethod ?? ""] ?? ""})` : ""}{Number(o.paid) > 0 ? ` · ya pagaron ${money(o.paid, cur)} de ${money(o.total, cur)}` : ""}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <select className="input h-9 w-auto" value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Método de pago">
@@ -36,7 +44,7 @@ function Charge({ o, cur }: { o: Unpaid; cur: string }) {
         </select>
         <input className="input h-9 w-24" type="number" min={0} placeholder="Descuento" value={discount} onChange={(e) => setDiscount(e.target.value)} aria-label="Descuento" />
         {loyaltyOn && <input className="input h-9 w-44" placeholder="Tarjeta o celular (puntos)" value={card} onChange={(e) => setCard(e.target.value)} aria-label="Tarjeta o celular para sumar puntos" />}
-        <button className="btn btn-primary btn-sm" disabled={pay.isPending || d > o.total} onClick={async () => {
+        <button className="btn btn-primary btn-sm" disabled={pay.isPending || d > due} onClick={async () => {
           let p: string | null | undefined;
           if (d > 0) { p = await pin.ask(`Descuento de ${money(d, cur)} en la cuenta #${o.number}.`); if (!p) return; }
           if (card.trim()) {
@@ -44,7 +52,7 @@ function Charge({ o, cur }: { o: Unpaid; cur: string }) {
             catch (e) { toast(e instanceof Error ? e.message : "Tarjeta no encontrada", "error"); return; }
           }
           pay.mutate({ method, discount: d, pin: p ?? undefined });
-        }}>{o.payStatus === "claimed" ? "Confirmar" : "Cobrar"} {money(Math.max(0, o.total - d), cur)}</button>
+        }}>{o.payStatus === "claimed" ? "Confirmar" : "Cobrar"} {money(Math.max(0, due - d), cur)}</button>
       </div>
     </li>
   );
@@ -62,6 +70,12 @@ export default function Caja() {
   const [notes, setNotes] = useState("");
   const open = useAction(() => ["POST", "cash/open", { openingCash: Number(opening) || 0 }], { success: "Caja abierta", onSuccess: () => setOpening("") });
   const close = useAction(() => ["POST", "cash/close", { countedCash: Number(counted) || 0, notes }], { success: "Caja cerrada", onSuccess: () => { setCounted(""); setNotes(""); } });
+  const [move, setMove] = useState({ kind: "out" as "in" | "out", amount: "", reason: "" });
+  const addMove = useAction(() => ["POST", "cash/movements", { kind: move.kind, amount: Number(move.amount) || 0, reason: move.reason }], {
+    success: move.kind === "in" ? "Entrada registrada" : "Salida registrada", onSuccess: () => setMove({ ...move, amount: "", reason: "" }),
+  });
+  const shell = useShell();
+  const base = `/${shell.org}/${shell.branch}`;
   const cur = settings?.currency ?? "MXN";
   const claims = (unpaid ?? []).filter((o) => o.payStatus === "claimed");
   const rest = (unpaid ?? []).filter((o) => o.payStatus !== "claimed");
@@ -84,23 +98,66 @@ export default function Caja() {
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Kpi icon={Banknote} label="Efectivo inicial" value={money(sum.session.openingCash, cur)} hint={`Abierta ${fmtDate(sum.session.openedAt, { hour: "2-digit", minute: "2-digit" })}`} />
-            <Kpi icon={HandCoins} tone="green" label="Cobrado en el turno" value={money(sum.total, cur)} hint={`${sum.count} pagos`} />
-            <Kpi icon={Wallet} tone="amber" label="Efectivo esperado" value={money(sum.expectedCash, cur)} />
+            <Kpi icon={HandCoins} tone="green" label="Total cobrado" value={money(sum.total, cur)} hint={`${sum.count} ${sum.count === 1 ? "pago" : "pagos"} · sin propinas`} />
+            <Kpi icon={Coins} tone="slate" label="Propinas" value={money(sum.tips, cur)} hint="Van aparte de las ventas" />
+            <Kpi icon={Wallet} tone="amber" label="Debe haber en efectivo" value={money(sum.expectedCash, cur)} />
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
             <div className="card text-sm">
-              <p className="mb-1 text-[13px] text-muted">Por método</p>
-              {Object.keys(sum.byMethod).length ? Object.entries(sum.byMethod).map(([k, v]) => <p key={k} className="flex justify-between"><span>{PAY_METHOD[k]}</span><b>{money(v, cur)}</b></p>) : <p className="text-muted">Sin pagos todavía</p>}
+              <p className="mb-2 font-semibold">Por método</p>
+              {Object.keys(sum.byMethod).length ? Object.entries(sum.byMethod).map(([k, v]) => (
+                <p key={k} className="flex justify-between gap-2 py-0.5">
+                  <span>{PAY_METHOD[k]} <span className="text-muted">· {sum.countByMethod[k] ?? 0}</span></span>
+                  <span><b>{money(v, cur)}</b>{sum.tipsByMethod[k] ? <span className="text-xs text-muted"> + {money(sum.tipsByMethod[k], cur)} propina</span> : null}</span>
+                </p>
+              )) : <p className="text-muted">Sin pagos todavía</p>}
+            </div>
+            <div className="card text-sm">
+              <p className="mb-2 font-semibold">Debe haber en efectivo</p>
+              <p className="flex justify-between py-0.5"><span>Efectivo inicial</span><span>{money(sum.session.openingCash, cur)}</span></p>
+              <p className="flex justify-between py-0.5"><span>Ventas en efectivo</span><span>+ {money(sum.byMethod.cash ?? 0, cur)}</span></p>
+              <p className="flex justify-between py-0.5"><span>Propinas en efectivo</span><span>+ {money(sum.tipsByMethod.cash ?? 0, cur)}</span></p>
+              <p className="flex justify-between py-0.5"><span>Entradas</span><span>+ {money(sum.cashIn, cur)}</span></p>
+              <p className="flex justify-between py-0.5"><span>Salidas</span><span>− {money(sum.cashOut, cur)}</span></p>
+              <p className="mt-1 flex justify-between border-t border-line pt-1 font-bold"><span>Debe haber</span><span>{money(sum.expectedCash, cur)}</span></p>
             </div>
           </div>
-          {!!claims.length && (
-            <section className="card card-accent">
-              <p className="mb-1 font-semibold">Pagos por confirmar ({claims.length})</p>
-              <p className="sub">El cliente tocó “Ya pagué”. Revisa que el dinero llegó y confirma.</p>
-              <ul className="divide-y divide-line">{claims.map((o) => <Charge key={o.id} o={o} cur={cur} />)}</ul>
-            </section>
-          )}
+          <section className="card card-accent">
+            <p className="mb-1 font-semibold">Pagos por confirmar</p>
+            <p className="sub">Lo que los comensales pidieron pagar desde el QR. Revisa que el dinero llegó y confirma.</p>
+            <PendingPaymentList base={base} />
+            {!!claims.length && (
+              <>
+                <p className="mt-4 text-sm font-medium">Avisaron “Ya pagué” (versión anterior de la carta)</p>
+                <ul className="divide-y divide-line">{claims.map((o) => <Charge key={o.id} o={o} cur={cur} />)}</ul>
+              </>
+            )}
+          </section>
           <section className="card">
             <p className="font-semibold">Cuentas abiertas ({rest.length})</p>
             {!rest.length ? <div className="mt-3"><Empty>No hay cuentas pendientes.</Empty></div> : <ul className="divide-y divide-line">{rest.map((o) => <Charge key={o.id} o={o} cur={cur} />)}</ul>}
+          </section>
+          <section className="card">
+            <p className="mb-1 font-semibold">Entradas y salidas de efectivo</p>
+            <p className="sub mb-3">Dinero que entra o sale de la caja sin ser venta: cambio, compra de hielo, retiro del dueño.</p>
+            <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); addMove.mutate(undefined); }}>
+              <Field label="Tipo">
+                <select className="input" value={move.kind} onChange={(e) => setMove({ ...move, kind: e.target.value as "in" | "out" })}>
+                  <option value="out">Salida</option><option value="in">Entrada</option>
+                </select>
+              </Field>
+              <Field label="Monto"><input className="input w-32" type="number" min={0} step="0.01" value={move.amount} onChange={(e) => setMove({ ...move, amount: e.target.value })} /></Field>
+              <Field label="Motivo" className="min-w-48 flex-1"><input className="input" maxLength={120} value={move.reason} onChange={(e) => setMove({ ...move, reason: e.target.value })} placeholder="Ej. compra de hielo" /></Field>
+              <button className="btn btn-secondary" disabled={addMove.isPending || !(Number(move.amount) > 0) || move.reason.trim().length < 2}>Registrar</button>
+            </form>
+            {!!sum.movements.length && (
+              <ul className="mt-3 divide-y divide-line text-sm">{sum.movements.map((m) => (
+                <li key={m.id} className="flex items-center justify-between gap-2 py-2">
+                  <span className="flex items-center gap-2">{m.kind === "in" ? <ArrowDownLeft size={14} className="text-success" /> : <ArrowUpRight size={14} className="text-danger" />}{m.reason}<span className="text-xs text-muted">{fmtDate(m.createdAt, { hour: "2-digit", minute: "2-digit" })}</span></span>
+                  <b className={m.kind === "in" ? "text-success" : "text-danger"}>{m.kind === "in" ? "+" : "−"} {money(m.amount, cur)}</b>
+                </li>
+              ))}</ul>
+            )}
           </section>
           <section className="card max-w-lg">
             <p className="mb-3 font-semibold">Cerrar caja</p>

@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { branchSettings } from "@fro/db";
 import {
-  assertCan, bar, branchesSvc, cash, integrationsSvc, printSvc, reportsSvc, dashboardSvc, floor, inbox, inventory, loyalty, menu, onboarding, ordersSvc, reservationsSvc, settings, shiftsSvc, trivia,
+  assertCan, bar, bill, branchesSvc, cash, integrationsSvc, printSvc, reportsSvc, dashboardSvc, floor, inbox, inventory, loyalty, menu, onboarding, ordersSvc, reservationsSvc, settings, shiftsSvc, trivia,
   type OrderFilter, type TenantContext,
 } from "@fro/core";
 import { importMenuFromImage } from "./menu-import";
@@ -116,6 +116,10 @@ export const tenantRoutes: Route<C>[] = [
   ["GET", "cash/unpaid", (c) => cash.unpaidOrders(c)],
   ["POST", "orders/:id/payments", (c, r) => cash.recordPayment(c, r.params.id, r.body)],
   ["GET", "payments/claimed", (c) => cash.claimedPayments(c)],
+  ["POST", "cash/movements", (c, r) => cash.addCashMovement(c, r.body)],
+  ["GET", "payments/pending", (c) => bill.pendingPayments(c)],
+  ["POST", "payments/pending/:id/confirm", (c, r) => bill.confirmPayment(c, r.params.id, r.body)],
+  ["POST", "payments/pending/:id/reject", (c, r) => bill.rejectPayment(c, r.params.id)],
 
   // Reservas
   ["GET", "reservations", (c, r) => reservationsSvc.listReservations(c, r.query.get("from") ?? new Date().toISOString().slice(0, 10))],

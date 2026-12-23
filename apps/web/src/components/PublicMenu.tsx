@@ -70,6 +70,19 @@ function Avatar({ name }: { name: string | null }) {
 }
 
 /** Al escanear el QR: nombre opcional para que la mesa sepa quién pidió qué. */
+/** Nombre del restaurante en la portada: las dos primeras palabras en grande y en una línea (la marca, «Los Morros»),
+ * el resto más chico debajo (la sucursal, «Tulum - La Veleta»). Un nombre de dos palabras o menos va en una sola línea. */
+function BrandTitle({ name }: { name: string }) {
+  const words = name.replace(/^restaurantes?\s+/i, "").trim().split(/\s+/);
+  const head = words.slice(0, 2).join(" "), rest = words.slice(2).join(" ");
+  return (
+    <h1 className="m-retro mt-1 leading-[0.95]">
+      <span className="block whitespace-nowrap text-[min(2.9rem,12.5vw)]">{head}</span>
+      {rest && <span className="mt-1 block text-[min(1.6rem,7vw)]">{rest}</span>}
+    </h1>
+  );
+}
+
 function Welcome({ brand, table, initial, onDone, theme }: { brand: Brand; table: number; initial: string; onDone: (name: string) => void; theme: { bg: string; fg: string } }) {
   const [name, setName] = useState(initial);
   if (brand.theme === "morros") return (
@@ -81,7 +94,7 @@ function Welcome({ brand, table, initial, onDone, theme }: { brand: Brand; table
       <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-6 pb-[max(env(safe-area-inset-bottom),2rem)] pt-28 text-center">
         <p className="m-display text-sm tracking-[0.2em] text-white/80">Mesa {table}</p>
         <p className="m-script mt-3 text-[2.4rem] leading-none !text-[var(--m-gold)]">Bienvenido a</p>
-        <h1 className="m-retro mt-1 text-[3.6rem] leading-[0.9]">{brand.name.replace(/^restaurantes?\s+/i, "")}</h1>
+        <BrandTitle name={brand.name} />
         {brand.welcome && <p className="m-serif mt-4 text-xl text-[#eae3dd]/90">{brand.welcome}</p>}
         <form className="mt-auto flex flex-col text-left" onSubmit={(e) => { e.preventDefault(); onDone(name.trim()); }}>
           <label className="m-display text-base" htmlFor="diner">¿Cómo te llamas? <span className="m-serif normal-case opacity-70">(opcional)</span></label>
@@ -485,7 +498,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
                 {diner ? `Hola, ${diner}` : "Escribe tu nombre"} <Pencil size={11} className="opacity-80" />
               </button>}
               <p className="m-script text-[2.3rem] leading-none !text-[var(--m-gold)]">Lo mejor de</p>
-              <h1 className="m-retro mt-1 text-[3.4rem] leading-[0.9]">{brand.name.replace(/^restaurantes?\s+/i, "")}</h1>
+              <BrandTitle name={brand.name} />
               <p className="m-serif mt-3 text-lg text-[#eae3dd]/90">{brand.welcome ?? (tv ? "Pide desde la mesa y paga cuando quieras" : "Pedidos a domicilio y para llevar")}</p>
             </div>
           </div>

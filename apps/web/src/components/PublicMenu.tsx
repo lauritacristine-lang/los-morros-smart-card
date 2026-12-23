@@ -7,6 +7,7 @@ import { ALLERGEN, ORDER_STATUS } from "@/i18n/es";
 import { THEMES } from "./BrandForm";
 import { lineUnit, type CartLine, type MenuProduct } from "./OrderBuilder";
 import { toast } from "./ui/toast";
+import { PhoneField, phoneComplete as phoneOk } from "./PhoneField";
 import { PayDone, PayFlow, PayWaiting, type MyPayment, type PayAccount } from "./PayFlow";
 import { BottomNav, DishViewer, LmRibbon, MorrosTitle, SearchOverlay, useFavorites, WifiBox, type NavTab } from "./CartaParts";
 import "@/styles/carta-morros.css";
@@ -35,7 +36,6 @@ export type DeliveryView = { brand: Brand; menu: TableView["menu"]; paymentMetho
 
 const DINER_KEY = "fro-diner-name";
 const PHONE_KEY = "fro-diner-phone";
-const phoneOk = (v: string) => { const d = v.replace(/\D/g, ""); return d.length >= 8 && d.length <= 15; };
 const DEVICE_KEY = "fro-device";
 /** Id aleatorio de este celular (no identifica a la persona): cuenta comensales y muestra el estado de su propio pago */
 export function deviceId() {
@@ -112,7 +112,7 @@ function Welcome({ brand, table, initial, initialPhone, onDone, theme }: { brand
           <label className="m-display text-base" htmlFor="diner">¿Cómo te llamas?</label>
           <input id="diner" required minLength={2} className="mt-2 h-14 w-full rounded-2xl border-0 bg-[#eae3dd] px-4 text-lg text-[#07384c] outline-none ring-0 placeholder:text-[#07384c]/40 focus:ring-2 focus:ring-[var(--m-gold)]" placeholder="Tu nombre" maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} />
           <label className="m-display mt-4 text-base" htmlFor="diner-phone">Tu celular</label>
-          <input id="diner-phone" required type="tel" inputMode="tel" className="mt-2 h-14 w-full rounded-2xl border-0 bg-[#eae3dd] px-4 text-lg text-[#07384c] outline-none ring-0 placeholder:text-[#07384c]/40 focus:ring-2 focus:ring-[var(--m-gold)]" placeholder="10 dígitos" maxLength={25} autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <PhoneField id="diner-phone" variant="morros" value={phone} onChange={setPhone} />
           <p className="m-serif mt-2 flex items-start gap-1.5 text-base text-[#eae3dd]/80"><Users size={15} className="mt-1 shrink-0" /> Toda la mesa arma un solo pedido y tu nombre aparece junto a lo que pidas. Tu celular es para avisarte de tu pedido y mandarte tu factura si la pides.</p>
           {err && <p role="alert" className="mt-2 text-base font-semibold text-[#ffb4a6]">{err}</p>}
           <button disabled={!ready || sending} className="m-display mt-6 w-full rounded-2xl bg-[var(--m-red)] py-4 text-xl text-white shadow-[0_10px_30px_-10px_rgba(233,72,42,.8)] disabled:opacity-50">{sending ? "Un momento…" : "Ver la carta"}</button>
@@ -131,7 +131,7 @@ function Welcome({ brand, table, initial, initialPhone, onDone, theme }: { brand
           <label className="text-sm font-semibold" htmlFor="diner">¿Cómo te llamas?</label>
           <input id="diner" required minLength={2} className="input mt-2 h-12 text-base text-ink" placeholder="Tu nombre" maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} />
           <label className="mt-4 text-sm font-semibold" htmlFor="diner-phone">Tu celular</label>
-          <input id="diner-phone" required type="tel" inputMode="tel" className="input mt-2 h-12 text-base text-ink" placeholder="10 dígitos" maxLength={25} autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <PhoneField id="diner-phone" value={phone} onChange={setPhone} />
           <p className="mt-2 flex items-start gap-1.5 text-xs opacity-70"><Users size={14} className="shrink-0" /> Toda la mesa arma un solo pedido y tu nombre aparece junto a lo que pidas. Tu celular es para avisarte de tu pedido y mandarte tu factura si la pides.</p>
           {err && <p role="alert" className="mt-2 text-sm font-semibold text-red-600">{err}</p>}
           <button disabled={!ready || sending} className="mt-auto w-full rounded-2xl py-4 font-semibold text-white disabled:opacity-50" style={{ background: brand.primaryColor }}>{sending ? "Un momento…" : "Ver la carta"}</button>

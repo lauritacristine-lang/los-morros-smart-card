@@ -62,6 +62,36 @@ describe("vigilante de versión nueva (SiteGround)", () => {
     expect(exit).toHaveBeenCalledWith(0);
   });
 
+  it("sin BUILD_ID en la nueva, se cierra cuando latest lleva el tiempo de espera sin cambiar", () => {
+    vi.useFakeTimers();
+    const r1 = mkRelease("r1"); pointLatest("r1");
+    vi.spyOn(process, "cwd").mockReturnValue(r1);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const exit = vi.fn();
+    startReleaseWatch({ intervalMs: 1000, graceMs: 2000, settleMs: 10_000, exit });
+    mkRelease("r2", false); pointLatest("r2");
+    vi.advanceTimersByTime(8000);
+    expect(exit).not.toHaveBeenCalled(); // latest recién cambió y no hay BUILD_ID: espera
+    vi.advanceTimersByTime(4000);
+    expect(exit).toHaveBeenCalledWith(0);
+  });
+
+  it("si latest vuelve a cambiar, el tiempo de espera empieza de nuevo", () => {
+    vi.useFakeTimers();
+    const r1 = mkRelease("r1"); pointLatest("r1");
+    vi.spyOn(process, "cwd").mockReturnValue(r1);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const exit = vi.fn();
+    startReleaseWatch({ intervalMs: 1000, graceMs: 0, settleMs: 10_000, exit });
+    mkRelease("r2", false); pointLatest("r2");
+    vi.advanceTimersByTime(7000);
+    mkRelease("r3", false); pointLatest("r3");
+    vi.advanceTimersByTime(7000);
+    expect(exit).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(4000);
+    expect(exit).toHaveBeenCalledWith(0);
+  });
+
   it("RELEASE_WATCH=false lo apaga", () => {
     const r1 = mkRelease("r1"); pointLatest("r1");
     vi.spyOn(process, "cwd").mockReturnValue(r1);

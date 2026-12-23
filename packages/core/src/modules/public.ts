@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
-  branches, diningTables, menuCategories, orderItems, orders, organizations, paymentMethods, productModifiers, products,
+  branches, customers, diningTables, menuCategories, orderItems, orders, organizations, paymentMethods, productModifiers, products,
   productVariants, qrCodes, reviews, tableGuests, waiterCalls, zones, type DB,
 } from "@fro/db";
 import { AppError } from "../errors";
 import { emit, notify } from "../events";
-import { callIn, claimPaidIn, helloIn, parse, productReviewIn, reviewIn, type CallReason } from "../schemas";
+import { callIn, cartSendIn, claimPaidIn, dinerIn, helloIn, parse, productReviewIn, reviewIn, type CallReason } from "../schemas";
 import { effective, inMenu, overridesFor } from "../menu-scope";
 import { enabledModules, inBranch, type TenantContext } from "../tenant";
 import { refreshTableStatus } from "./floor";
@@ -13,6 +13,7 @@ import { devicePayments, mineCents, requestPayment, tableBill } from "./bill";
 import { fromCents } from "../money";
 import { categoryOpen, localHHMM } from "./menu";
 import { createOrder } from "./orders";
+import { normalizePhone } from "./loyalty";
 import * as tableCart from "./table-cart";
 import { getBranchSettings, getBranding } from "./settings";
 import { publicGame, submitAnswers } from "./trivia";
@@ -199,12 +200,41 @@ export async function publicHello(db: DB, token: string, input: unknown) {
   return { ok: true };
 }
 
+/** El comensal se identifica con nombre y celular: queda como cliente del restaurante (uno por celular)
+ * y ligado a su celular en esta mesa. No devuelve datos de un cliente que ya existía con ese número. */
+export async function publicDiner(db: DB, token: string, input: unknown) {
+  const { ctx, table } = await byToken(db, token);
+  const { deviceId, name, phone: raw } = parse(dinerIn, input);
+  const phone = normalizePhone(raw);
+  const organizationId = ctx.organizationId;
+  const sameNumber = sql`(${customers.phone} = ${phone} or right(${customers.phone}, 10) = ${phone.slice(-10)})`;
+  let [c] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.organizationId, organizationId), sameNumber)).limit(1);
+  if (!c) [c] = await db.insert(customers).values({ organizationId, name, phone }).onConflictDoNothing().returning({ id: customers.id });
+  if (!c) [c] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.organizationId, organizationId), eq(customers.phone, phone))).limit(1);
+  await db.insert(tableGuests).values({ tableId: table.id, deviceId, customerId: c.id })
+    .onConflictDoUpdate({ target: [tableGuests.tableId, tableGuests.deviceId], set: { customerId: c.id } });
+  return { ok: true };
+}
+
+/** Liga el pedido al cliente del celular que lo envió (si se identificó y el pedido aún no tiene cliente) */
+async function linkSender(db: DB, tableId: string, orderId: string, deviceId: string | undefined) {
+  if (!deviceId) return;
+  const [g] = await db.select({ customerId: tableGuests.customerId, name: customers.name, phone: customers.phone }).from(tableGuests)
+    .innerJoin(customers, eq(customers.id, tableGuests.customerId))
+    .where(and(eq(tableGuests.tableId, tableId), eq(tableGuests.deviceId, deviceId)));
+  if (!g?.customerId) return;
+  await db.update(orders).set({ customerId: g.customerId, customerName: sql`coalesce(${orders.customerName}, ${g.name})`, customerPhone: sql`coalesce(${orders.customerPhone}, ${g.phone})` })
+    .where(and(eq(orders.id, orderId), isNull(orders.customerId)));
+}
+
 export async function publicCreateOrder(db: DB, token: string, input: Record<string, unknown>) {
   const { ctx, table } = await byToken(db, token);
   const settings = await getBranchSettings(ctx);
   if (settings.qrRequiresOpenTable && table.status === "free")
     throw new AppError("TABLE_CLOSED", "Pide a tu mesero que abra la mesa para poder ordenar desde aquí.");
-  return createOrder(ctx, { ...input, channel: "qr", tableId: table.id }, { public: true });
+  const order = await createOrder(ctx, { ...input, channel: "qr", tableId: table.id }, { public: true });
+  await linkSender(db, table.id, order.id, typeof input.deviceId === "string" ? input.deviceId : undefined);
+  return order;
 }
 
 /* Pedido compartido de la mesa (ver table-cart.ts) */
@@ -222,7 +252,9 @@ export async function publicCartUpdate(db: DB, token: string, itemId: string, in
 }
 export async function publicCartSend(db: DB, token: string, input: unknown) {
   const { ctx, table } = await byToken(db, token);
-  return tableCart.sendCart(ctx, table, input);
+  const order = await tableCart.sendCart(ctx, table, input);
+  await linkSender(db, table.id, order.id, parse(cartSendIn, input).deviceId);
+  return order;
 }
 
 const CALL_TEXT: Record<CallReason, string> = { call: "llama al mesero", bill: "pide la cuenta", cutlery: "pide cubiertos o servilletas", help: "necesita ayuda" };

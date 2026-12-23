@@ -76,7 +76,7 @@ export const cartAddIn = z.object({
   dinerName: optText(40),
 });
 export const cartUpdateIn = z.object({ qty: z.coerce.number().int().min(0).max(20).optional(), notes: optText(200) });
-export const cartSendIn = z.object({ idempotencyKey: z.string().min(8).max(80) });
+export const cartSendIn = z.object({ idempotencyKey: z.string().min(8).max(80), deviceId: z.string().trim().min(8).max(64).optional() });
 export const orderIn = z
   .object({
     channel: z.enum(["qr", "waiter", "delivery", "takeaway", "counter"]),
@@ -226,6 +226,12 @@ export const CALL_REASONS = ["call", "bill", "cutlery", "help"] as const;
 export type CallReason = (typeof CALL_REASONS)[number];
 export const callIn = z.object({ reason: z.enum(CALL_REASONS).default("call") });
 export const helloIn = z.object({ deviceId: z.string().trim().min(8).max(64) });
+/** Al entrar a la mesa por el QR: nombre y celular obligatorios, para saber quién es el cliente */
+export const dinerIn = z.object({
+  deviceId: z.string().trim().min(8).max(64),
+  name: z.string().trim().min(2, "Escribe tu nombre").max(40),
+  phone: z.string().trim().min(8, "Escribe tu celular").max(25),
+});
 /** El comensal pide pagar desde el QR: el monto lo calcula el servidor salvo en "Otro monto" */
 export const payRequestIn = z.object({
   deviceId: z.string().trim().min(8).max(64),

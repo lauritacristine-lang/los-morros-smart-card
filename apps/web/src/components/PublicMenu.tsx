@@ -289,7 +289,11 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   });
   const tv = mode === "table" ? (data as TableView) : null;
   const canOrder = tv ? tv.canOrder : brand.isOpen;
-  const top = menu.topProductIds.map((id) => byId.get(id)).filter((p): p is MenuProduct => !!p && p.isAvailable);
+  // Carrusel de arriba: los platos que el restaurante marca como "recomendado" (del más caro al más barato);
+  // si no marcó ninguno, lo más pedido de los últimos 30 días.
+  const recommended = menu.products.filter((p) => p.isAvailable && p.tags?.includes("recomendado")).sort((a, b) => b.price - a.price);
+  const top = recommended.length ? recommended : menu.topProductIds.map((id) => byId.get(id)).filter((p): p is MenuProduct => !!p && p.isAvailable);
+  const topTitle = recommended.length ? "Lo más recomendado" : "Lo más pedido";
   const visible = menu.products.filter((p) => !cat || p.categoryId === cat);
 
   useEffect(() => { document.documentElement.style.setProperty("--brand-500", brand.primaryColor); }, [brand.primaryColor]);
@@ -539,21 +543,21 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
           </div>
           )}
           {!cat && top.length > 0 && M && <>
-            <MorrosTitle>Lo más pedido</MorrosTitle>
-            <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none]">{top.map((p) => (
+            <MorrosTitle>{topTitle}</MorrosTitle>
+            <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none]">{top.map((p) => (
               <div key={p.id} role="button" tabIndex={0} onClick={() => openDish(p, top)} onKeyDown={(e) => e.key === "Enter" && openDish(p, top)}
-                className="relative h-64 w-48 shrink-0 cursor-pointer snap-start overflow-hidden rounded-[22px] bg-[#07384c] text-white shadow-[0_14px_30px_-16px_rgba(28,23,20,.7)]">
+                className="relative h-[22rem] w-[78%] max-w-[19rem] shrink-0 cursor-pointer snap-start overflow-hidden rounded-[26px] bg-[#07384c] text-white shadow-[0_14px_30px_-16px_rgba(28,23,20,.7)]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {p.photoUrl && <img src={p.photoUrl} alt="" className="absolute inset-0 size-full object-cover" />}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
-                <span className="m-display absolute right-3 top-3 rounded-full bg-[var(--m-red)] px-2.5 pb-0.5 pt-1 text-sm">{cur(p.price)}</span>
-                <span className="m-display m-tag absolute bottom-4 left-0 max-w-[85%] bg-[var(--m-paper)] py-1.5 pl-3 pr-5 text-[1.05rem] leading-none text-[#07384c]">{p.name}</span>
-                {canOrder && <button type="button" aria-label={`Agregar ${p.name}`} onClick={(e) => { e.stopPropagation(); tap(p); }} className="absolute bottom-3 right-3 grid size-9 place-items-center rounded-full bg-[var(--m-red)] text-white shadow-lg"><Plus size={18} strokeWidth={2.6} /></button>}
+                <span className="m-display absolute right-3 top-3 rounded-full bg-[var(--m-red)] px-3 pb-0.5 pt-1 text-base">{cur(p.price)}</span>
+                <span className="m-display m-tag absolute bottom-5 left-0 max-w-[80%] bg-[var(--m-paper)] py-2 pl-4 pr-6 text-[1.35rem] leading-none text-[#07384c]">{p.name}</span>
+                {canOrder && <button type="button" aria-label={`Agregar ${p.name}`} onClick={(e) => { e.stopPropagation(); tap(p); }} className="absolute bottom-4 right-4 grid size-11 place-items-center rounded-full bg-[var(--m-red)] text-white shadow-lg"><Plus size={20} strokeWidth={2.6} /></button>}
               </div>
             ))}</div>
           </>}
           {!cat && top.length > 0 && !M && <>
-            <p className="mb-2 mt-4 text-xs font-bold tracking-wider opacity-70">LO MÁS PEDIDO</p>
+            <p className="mb-2 mt-4 text-xs font-bold uppercase tracking-wider opacity-70">{topTitle}</p>
             <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1">{top.map((p) => (
               <div key={p.id} role="button" tabIndex={0} onClick={() => openDish(p, top)} onKeyDown={(e) => e.key === "Enter" && openDish(p, top)}
                 className="relative h-52 w-40 shrink-0 cursor-pointer snap-start overflow-hidden rounded-2xl text-white" style={{ background: brand.primaryColor }}>

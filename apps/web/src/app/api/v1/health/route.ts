@@ -4,6 +4,7 @@ import { NO_STORE } from "@/server/router";
  * commit/builtAt/startedAt dicen qué compilación corre y desde cuándo. */
 import { sql } from "drizzle-orm";
 import { db } from "@/server/db";
+import { releaseNames } from "@/server/release-watch";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,8 @@ export async function GET() {
       // Para saber si el servidor corre la última versión: si el commit no cambia después de un despliegue, el proceso viejo sigue vivo.
       commit: process.env.APP_COMMIT ?? null, builtAt: process.env.APP_BUILT_AT ?? null,
       startedAt: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+      // En SiteGround: carpeta desde la que corre y la que marca .nodeapp/latest. Si difieren, el proceso viejo sigue vivo.
+      ...releaseNames(),
     }, { headers: NO_STORE });
   } catch {
     return Response.json({ ok: false }, { status: 503, headers: NO_STORE });

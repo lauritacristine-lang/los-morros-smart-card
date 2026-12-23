@@ -95,7 +95,7 @@ async function brandFor(ctx: TenantContext) {
   const [b, s, o] = await Promise.all([getBranding(ctx), getBranchSettings(ctx), ctx.db.select().from(organizations).where(eq(organizations.id, ctx.organizationId))]);
   return {
     name: b?.displayName ?? o[0].name, primaryColor: b?.primaryColor ?? "#0F766E", secondaryColor: b?.secondaryColor ?? null,
-    logoUrl: b?.logoUrl ?? null, coverUrl: b?.coverUrl ?? null, displayFontUrl: b?.displayFontUrl ?? null, displayFonts: b?.displayFonts ?? [], instagramUrl: b?.instagramUrl ?? null, welcome: b?.welcomeMessage ?? null, theme: b?.menuTheme ?? "crema",
+    logoUrl: b?.logoUrl ?? null, coverUrl: b?.coverUrl ?? null, displayFontUrl: b?.displayFontUrl ?? null, displayFonts: b?.displayFonts ?? [], serifFonts: b?.serifFonts ?? [], instagramUrl: b?.instagramUrl ?? null, welcome: b?.welcomeMessage ?? null, theme: b?.menuTheme ?? "crema",
     currency: s.currency, locale: s.locale, isOpen: s.isOpen,
   };
 }

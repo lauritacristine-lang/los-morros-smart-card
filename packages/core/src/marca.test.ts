@@ -44,3 +44,17 @@ describe("varios estilos de tipografía", () => {
     expect(brandingIn.safeParse({ ...base, displayFonts: [{ url: "https://otro.com/x.ttf", weight: 400 }] }).success).toBe(false);
   });
 });
+
+describe("letra secundaria", () => {
+  const url = (n: number) => `/files/fe3b550b-${String(n).padStart(24, "0")}.ttf`;
+  it("acepta estilos normales y cursivos aparte de la letra principal", () => {
+    const r = brandingIn.parse({ ...base, displayFonts: [{ url: url(1), weight: 700 }], serifFonts: [{ url: url(2), weight: 300 }, { url: url(3), weight: 300, italic: true }] });
+    expect(r.serifFonts?.map((f) => f.italic)).toEqual([false, true]);
+    expect(r.displayFonts).toHaveLength(1);
+  });
+  it("aplica los mismos límites que la principal", () => {
+    expect(brandingIn.safeParse({ ...base, serifFonts: [{ url: url(1), weight: 350 }] }).success).toBe(false);
+    expect(brandingIn.safeParse({ ...base, serifFonts: Array.from({ length: 9 }, (_, i) => ({ url: url(i), weight: 400 })) }).success).toBe(false);
+    expect(brandingIn.safeParse({ ...base, serifFonts: [{ url: "https://otro.com/x.ttf", weight: 400 }] }).success).toBe(false);
+  });
+});

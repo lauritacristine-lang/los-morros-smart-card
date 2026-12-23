@@ -77,3 +77,6 @@ El servidor (SiteGround, GitHub) puede correr en UTC. Si "hoy" se calcula con su
 - Al subir, el grosor y la cursiva se leen del propio archivo (tabla OS/2 de TTF/OTF); en WOFF/WOFF2 se elige a mano.
 - La carta registra cada estilo en su grosor: nombres de platos en 700, nombre del encabezado en 900; si falta uno, el navegador usa el más cercano. Con un solo archivo, ese cubre todos los grosores.
 - La tipografía única de antes (`display_font_url`) se muestra en la lista como Negrita y se pasa a la lista al guardar.
+
+## D35 · Letra secundaria de la marca (2026-12-22)
+La carta Los Morros usa dos letras: la principal de cartel ("Morros Display") y la cursiva ("Morros Serif", Cormorant incluida por ser OFL). Ajustes → Marca ahora tiene dos listas: **Letra principal (cartel)** y **Letra secundaria (cursiva)**, guardadas en `display_fonts` y `serif_fonts`. Cada fila se puede mover de una lista a la otra sin volver a subir el archivo. La carta solo cambia la cursiva si la marca subió un estilo cursivo (y lo mismo con el normal); si no, sigue con Cormorant, para no fabricar una cursiva falsa a partir de una letra recta.

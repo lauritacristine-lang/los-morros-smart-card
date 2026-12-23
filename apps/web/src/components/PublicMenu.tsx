@@ -70,6 +70,19 @@ function Avatar({ name }: { name: string | null }) {
 }
 
 /** Al escanear el QR: nombre opcional para que la mesa sepa quién pidió qué. */
+/** Nombre del restaurante en la portada: las dos primeras palabras en grande y en una línea (la marca, «Los Morros»),
+ * el resto más chico debajo (la sucursal, «Tulum - La Veleta»). Un nombre de dos palabras o menos va en una sola línea. */
+function BrandTitle({ name }: { name: string }) {
+  const words = name.replace(/^restaurantes?\s+/i, "").trim().split(/\s+/);
+  const head = words.slice(0, 2).join(" "), rest = words.slice(2).join(" ");
+  return (
+    <h1 className="m-retro mt-1 leading-[0.95]">
+      <span className="block whitespace-nowrap text-[min(2.9rem,12.5vw)]">{head}</span>
+      {rest && <span className="mt-1 block text-[min(1.6rem,7vw)]">{rest}</span>}
+    </h1>
+  );
+}
+
 function Welcome({ brand, table, initial, onDone, theme }: { brand: Brand; table: number; initial: string; onDone: (name: string) => void; theme: { bg: string; fg: string } }) {
   const [name, setName] = useState(initial);
   if (brand.theme === "morros") return (
@@ -81,7 +94,7 @@ function Welcome({ brand, table, initial, onDone, theme }: { brand: Brand; table
       <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-6 pb-[max(env(safe-area-inset-bottom),2rem)] pt-28 text-center">
         <p className="m-display text-sm tracking-[0.2em] text-white/80">Mesa {table}</p>
         <p className="m-script mt-3 text-[2.4rem] leading-none !text-[var(--m-gold)]">Bienvenido a</p>
-        <h1 className="m-retro mt-1 text-[3.6rem] leading-[0.9]">{brand.name.replace(/^restaurantes?\s+/i, "")}</h1>
+        <BrandTitle name={brand.name} />
         {brand.welcome && <p className="m-serif mt-4 text-xl text-[#eae3dd]/90">{brand.welcome}</p>}
         <form className="mt-auto flex flex-col text-left" onSubmit={(e) => { e.preventDefault(); onDone(name.trim()); }}>
           <label className="m-display text-base" htmlFor="diner">¿Cómo te llamas? <span className="m-serif normal-case opacity-70">(opcional)</span></label>
@@ -294,6 +307,12 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const recommended = menu.products.filter((p) => p.isAvailable && p.tags?.includes("recomendado")).sort((a, b) => b.price - a.price);
   const top = recommended.length ? recommended : menu.topProductIds.map((id) => byId.get(id)).filter((p): p is MenuProduct => !!p && p.isAvailable);
   const topTitle = recommended.length ? "Lo más recomendado" : "Lo más pedido";
+  // Una categoría cuyos platos son todos los del carrusel de recomendados («Lo mejor de Los Morros») repetiría lo mismo
+  // justo debajo: en la carta Morros no sale ni en las pestañas ni como sección. Sus platos siguen en el carrusel y en la búsqueda.
+  const topIds = new Set(top.map((p) => p.id));
+  const categories = M && recommended.length
+    ? menu.categories.filter((c) => { const ps = menu.products.filter((p) => p.categoryId === c.id); return !ps.length || !ps.every((p) => topIds.has(p.id)); })
+    : menu.categories;
   const visible = menu.products.filter((p) => !cat || p.categoryId === cat);
 
   useEffect(() => { document.documentElement.style.setProperty("--brand-500", brand.primaryColor); }, [brand.primaryColor]);
@@ -485,7 +504,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
                 {diner ? `Hola, ${diner}` : "Escribe tu nombre"} <Pencil size={11} className="opacity-80" />
               </button>}
               <p className="m-script text-[2.3rem] leading-none !text-[var(--m-gold)]">Lo mejor de</p>
-              <h1 className="m-retro mt-1 text-[3.4rem] leading-[0.9]">{brand.name.replace(/^restaurantes?\s+/i, "")}</h1>
+              <BrandTitle name={brand.name} />
               <p className="m-serif mt-3 text-lg text-[#eae3dd]/90">{brand.welcome ?? (tv ? "Pide desde la mesa y paga cuando quieras" : "Pedidos a domicilio y para llevar")}</p>
             </div>
           </div>
@@ -531,7 +550,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
 
           {M ? (
             <div className="sticky top-0 z-10 -mx-4 mt-4 flex gap-2 overflow-x-auto bg-[var(--m-bg)]/95 px-4 py-2.5 backdrop-blur [scrollbar-width:none]">
-              {[{ id: null as string | null, name: "Todo" }, ...menu.categories].map((c) => {
+              {[{ id: null as string | null, name: "Todo" }, ...categories].map((c) => {
                 const on = cat === c.id;
                 return <button key={c.id ?? "all"} onClick={() => setCat(c.id)} className={`m-display shrink-0 rounded-full border-2 px-3.5 pb-1 pt-1.5 text-[0.95rem] leading-none transition ${on ? "border-[var(--m-red)] bg-[var(--m-red)] text-white" : "border-[#07384c]/15 text-[#07384c]"}`}>{c.name}</button>;
               })}
@@ -584,7 +603,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
             {M ? <MorrosTitle small>Tus favoritos</MorrosTitle> : <p className="mb-2 mt-5 flex items-center gap-1.5 text-xs font-bold tracking-wider opacity-70"><Heart size={13} /> TUS FAVORITOS</p>}
             <div className={M ? "divide-y divide-dashed divide-[#07384c]/15" : "space-y-2"}>{favList.map((p) => <Product key={p.id} p={p} list={favList} />)}</div>
           </>}
-          {menu.categories.filter((c) => !cat || c.id === cat).map((c) => {
+          {categories.filter((c) => !cat || c.id === cat).map((c) => {
             const ps = visible.filter((p) => p.categoryId === c.id);
             return ps.length ? <section key={c.id}>{M ? <MorrosTitle>{c.name}</MorrosTitle> : <p className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider opacity-70">{c.name}</p>}<div className={M ? "divide-y divide-dashed divide-[#07384c]/15" : "space-y-2"}>{ps.map((p) => <Product key={p.id} p={p} list={ps} />)}</div></section> : null;
           })}

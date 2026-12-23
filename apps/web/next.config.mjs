@@ -1,10 +1,16 @@
+import { execSync } from "node:child_process";
 
+/** Commit y hora de la compilación, para que /api/v1/health diga qué versión está corriendo. */
+const commit = (() => {
+  try { return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return "desconocido"; }
+})();
 
 /** @type {import("next").NextConfig} */
 const config = {
   transpilePackages: ["@fro/db", "@fro/core", "@fro/integrations"],
   serverExternalPackages: ["@electric-sql/pglite", "postgres"],
   poweredByHeader: false,
+  env: { APP_COMMIT: commit, APP_BUILT_AT: new Date().toISOString() },
   async headers() {
     return [{
       source: "/(.*)",

@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "EMAIL_DEV_CONSOLE=true npm run dev -w @fro/web",
     "build": "npm run build -w @fro/web",
-    "start": "npm run start -w @fro/web",
+    "start": "exec next start apps/web",
     "worker": "npm run start -w @fro/worker",
     "db:generate": "npm run generate -w @fro/db",
     "db:migrate": "npm run migrate -w @fro/db",

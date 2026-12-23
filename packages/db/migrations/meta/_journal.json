@@ -99,6 +99,13 @@
       "when": 1797975964387,
       "tag": "0013_marca_varias_tipografias",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797983573515,
+      "tag": "0014_marca_letra_secundaria",
+      "breakpoints": true
     }
   ]
 }

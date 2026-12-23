@@ -138,6 +138,7 @@ export default function ProductEditor() {
         <div className="mb-4 flex flex-wrap gap-2">{Object.entries(ALLERGEN).map(([k, l]) => <button type="button" key={k} onClick={() => toggle("allergens", k)} className={`chip py-1 ${f.allergens.includes(k) ? "bg-brand text-white" : "bg-soft"}`}>{l}</button>)}</div>
         <p className="label">Etiquetas</p>
         <div className="flex flex-wrap gap-2">{Object.entries(TAG).map(([k, l]) => <button type="button" key={k} onClick={() => toggle("tags", k)} className={`chip py-1 ${f.tags.includes(k) ? "bg-brand text-white" : "bg-soft"}`}>{l}</button>)}</div>
+        <p className="hint mt-2">Los platos marcados como «recomendado» salen grandes en el carrusel de arriba de la carta, del más caro al más barato.</p>
       </section>
       <Options title="Tamaños / variantes" hint="El comensal elige una. El valor se suma al precio base." items={f.variants} onChange={(variants) => setF({ ...f, variants })} />
       <Options title="Modificadores" hint="El comensal puede marcar varios (ej. sin cebolla, extra queso)." items={f.modifiers} onChange={(modifiers) => setF({ ...f, modifiers })} />

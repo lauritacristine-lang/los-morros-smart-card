@@ -34,6 +34,8 @@ export type TableView = {
 export type DeliveryView = { brand: Brand; menu: TableView["menu"]; paymentMethods: PM[]; delivery: { fee: number; hours: string | null; zones: string | null } };
 
 const DINER_KEY = "fro-diner-name";
+const PHONE_KEY = "fro-diner-phone";
+const phoneOk = (v: string) => { const d = v.replace(/\D/g, ""); return d.length >= 8 && d.length <= 15; };
 const DEVICE_KEY = "fro-device";
 /** Id aleatorio de este celular (no identifica a la persona): cuenta comensales y muestra el estado de su propio pago */
 export function deviceId() {
@@ -69,7 +71,6 @@ function Avatar({ name }: { name: string | null }) {
   return <span className="grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold text-white" style={{ background: avatarColor(name) }}>{(name ?? "?").trim().charAt(0).toUpperCase() || "?"}</span>;
 }
 
-/** Al escanear el QR: nombre opcional para que la mesa sepa quién pidió qué. */
 /** Nombre del restaurante en la portada: las dos primeras palabras en grande y en una línea (la marca, «Los Morros»),
  * el resto más chico debajo (la sucursal, «Tulum - La Veleta»). Un nombre de dos palabras o menos va en una sola línea. */
 function BrandTitle({ name }: { name: string }) {
@@ -83,8 +84,19 @@ function BrandTitle({ name }: { name: string }) {
   );
 }
 
-function Welcome({ brand, table, initial, onDone, theme }: { brand: Brand; table: number; initial: string; onDone: (name: string) => void; theme: { bg: string; fg: string } }) {
+/** Al escanear el QR: nombre y celular obligatorios, para saber quién es el cliente, avisarle de su pedido y mandarle su factura. */
+function Welcome({ brand, table, initial, initialPhone, onDone, theme }: { brand: Brand; table: number; initial: string; initialPhone: string; onDone: (name: string, phone: string) => Promise<void>; theme: { bg: string; fg: string } }) {
   const [name, setName] = useState(initial);
+  const [phone, setPhone] = useState(initialPhone);
+  const [sending, setSending] = useState(false);
+  const [err, setErr] = useState("");
+  const ready = name.trim().length >= 2 && phoneOk(phone);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ready || sending) return;
+    setSending(true); setErr("");
+    try { await onDone(name.trim(), phone.trim()); } catch (x) { setErr(x instanceof Error ? x.message : "No pudimos guardar tus datos. Intenta de nuevo."); } finally { setSending(false); }
+  };
   if (brand.theme === "morros") return (
     <main className="morros relative flex min-h-[100dvh] flex-col overflow-hidden !bg-[#07384c] !text-[#eae3dd]">
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -96,11 +108,14 @@ function Welcome({ brand, table, initial, onDone, theme }: { brand: Brand; table
         <p className="m-script mt-3 text-[2.4rem] leading-none !text-[var(--m-gold)]">Bienvenido a</p>
         <BrandTitle name={brand.name} />
         {brand.welcome && <p className="m-serif mt-4 text-xl text-[#eae3dd]/90">{brand.welcome}</p>}
-        <form className="mt-auto flex flex-col text-left" onSubmit={(e) => { e.preventDefault(); onDone(name.trim()); }}>
-          <label className="m-display text-base" htmlFor="diner">¿Cómo te llamas? <span className="m-serif normal-case opacity-70">(opcional)</span></label>
-          <input id="diner" className="mt-2 h-14 w-full rounded-2xl border-0 bg-[#eae3dd] px-4 text-lg text-[#07384c] outline-none ring-0 placeholder:text-[#07384c]/40 focus:ring-2 focus:ring-[var(--m-gold)]" placeholder="Tu nombre" maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} />
-          <p className="m-serif mt-2 flex items-center gap-1.5 text-base text-[#eae3dd]/80"><Users size={15} className="shrink-0" /> Toda la mesa arma un solo pedido. Tu nombre aparece junto a lo que pidas.</p>
-          <button className="m-display mt-6 w-full rounded-2xl bg-[var(--m-red)] py-4 text-xl text-white shadow-[0_10px_30px_-10px_rgba(233,72,42,.8)]">Ver la carta</button>
+        <form className="mt-auto flex flex-col text-left" onSubmit={submit}>
+          <label className="m-display text-base" htmlFor="diner">¿Cómo te llamas?</label>
+          <input id="diner" required minLength={2} className="mt-2 h-14 w-full rounded-2xl border-0 bg-[#eae3dd] px-4 text-lg text-[#07384c] outline-none ring-0 placeholder:text-[#07384c]/40 focus:ring-2 focus:ring-[var(--m-gold)]" placeholder="Tu nombre" maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} />
+          <label className="m-display mt-4 text-base" htmlFor="diner-phone">Tu celular</label>
+          <input id="diner-phone" required type="tel" inputMode="tel" className="mt-2 h-14 w-full rounded-2xl border-0 bg-[#eae3dd] px-4 text-lg text-[#07384c] outline-none ring-0 placeholder:text-[#07384c]/40 focus:ring-2 focus:ring-[var(--m-gold)]" placeholder="10 dígitos" maxLength={25} autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <p className="m-serif mt-2 flex items-start gap-1.5 text-base text-[#eae3dd]/80"><Users size={15} className="mt-1 shrink-0" /> Toda la mesa arma un solo pedido y tu nombre aparece junto a lo que pidas. Tu celular es para avisarte de tu pedido y mandarte tu factura si la pides.</p>
+          {err && <p role="alert" className="mt-2 text-base font-semibold text-[#ffb4a6]">{err}</p>}
+          <button disabled={!ready || sending} className="m-display mt-6 w-full rounded-2xl bg-[var(--m-red)] py-4 text-xl text-white shadow-[0_10px_30px_-10px_rgba(233,72,42,.8)] disabled:opacity-50">{sending ? "Un momento…" : "Ver la carta"}</button>
         </form>
       </div>
     </main>
@@ -112,11 +127,14 @@ function Welcome({ brand, table, initial, onDone, theme }: { brand: Brand; table
         {brand.logoUrl ? <img src={brand.logoUrl} alt={brand.name} className="size-20 rounded-3xl object-cover" /> : <div className="grid size-20 place-items-center rounded-3xl text-2xl font-bold text-white" style={{ background: brand.primaryColor }}>{brand.name.slice(0, 2).toUpperCase()}</div>}
         <p className="mt-6 text-sm opacity-70">Estás en la mesa {table} de</p>
         <h1 className="text-3xl font-bold leading-tight">{brand.name}</h1>
-        <form className="mt-10 flex flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); onDone(name.trim()); }}>
-          <label className="text-sm font-semibold" htmlFor="diner">¿Cómo te llamas? <span className="font-normal opacity-60">(opcional)</span></label>
-          <input id="diner" className="input mt-2 h-12 text-base text-ink" placeholder="Tu nombre" maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} />
-          <p className="mt-2 flex items-center gap-1.5 text-xs opacity-70"><Users size={14} /> Toda la mesa arma un solo pedido. Tu nombre aparece junto a lo que pidas.</p>
-          <button className="mt-auto w-full rounded-2xl py-4 font-semibold text-white" style={{ background: brand.primaryColor }}>Ver la carta</button>
+        <form className="mt-10 flex flex-1 flex-col" onSubmit={submit}>
+          <label className="text-sm font-semibold" htmlFor="diner">¿Cómo te llamas?</label>
+          <input id="diner" required minLength={2} className="input mt-2 h-12 text-base text-ink" placeholder="Tu nombre" maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} />
+          <label className="mt-4 text-sm font-semibold" htmlFor="diner-phone">Tu celular</label>
+          <input id="diner-phone" required type="tel" inputMode="tel" className="input mt-2 h-12 text-base text-ink" placeholder="10 dígitos" maxLength={25} autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <p className="mt-2 flex items-start gap-1.5 text-xs opacity-70"><Users size={14} className="shrink-0" /> Toda la mesa arma un solo pedido y tu nombre aparece junto a lo que pidas. Tu celular es para avisarte de tu pedido y mandarte tu factura si la pides.</p>
+          {err && <p role="alert" className="mt-2 text-sm font-semibold text-red-600">{err}</p>}
+          <button disabled={!ready || sending} className="mt-auto w-full rounded-2xl py-4 font-semibold text-white disabled:opacity-50" style={{ background: brand.primaryColor }}>{sending ? "Un momento…" : "Ver la carta"}</button>
         </form>
       </div>
     </main>
@@ -261,6 +279,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   // Pedido compartido de la mesa
   const [shared, setShared] = useState<SharedLine[]>((data as TableView).cart ?? []);
   const [diner, setDiner] = useState("");
+  const [dinerPhone, setDinerPhone] = useState("");
   const [welcomed, setWelcomed] = useState(true);
   const sendKey = useRef<string>("");
   const [tracking, setTracking] = useState<Tracked[]>((data as TableView).tracking ?? []);
@@ -291,7 +310,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   const sendShared = () => act(async () => {
     if (!sendKey.current) sendKey.current = crypto.randomUUID();
     try {
-      const o = await request<{ number: number }>(`${api}/cart/send`, "POST", { idempotencyKey: sendKey.current });
+      const o = await request<{ number: number }>(`${api}/cart/send`, "POST", { idempotencyKey: sendKey.current, deviceId: device.current || deviceId() });
       sendKey.current = "";
       setShared([]); setDoneNumber(o.number); setSheet("done");
       request<{ cart: SharedLine[]; tracking: Tracked[] }>(`${api}/live`).then((r) => setTracking(r.tracking)).catch(() => undefined);
@@ -337,8 +356,10 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   }, [fontCss]);
   useEffect(() => {
     if (mode !== "table") return;
-    setDiner(localStorage.getItem(DINER_KEY) ?? "");
-    setWelcomed(!!sessionStorage.getItem(`fro-welcome:${api}`));
+    const savedName = localStorage.getItem(DINER_KEY) ?? "", savedPhone = localStorage.getItem(PHONE_KEY) ?? "";
+    setDiner(savedName); setDinerPhone(savedPhone);
+    // Sin nombre y celular no se entra a la carta de la mesa
+    setWelcomed(!!sessionStorage.getItem(`fro-welcome:${api}`) && savedName.trim().length >= 2 && phoneOk(savedPhone));
     // Cada celular que abre la carta cuenta como un comensal de la mesa (una vez por sesión)
     device.current = deviceId();
     const helloKey = `fro-hello:${api}`;
@@ -413,7 +434,7 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   };
   const items = cart.map(({ productId, qty, variantId, modifierIds, notes }) => ({ productId, qty, variantId, modifierIds, notes: notes || null }));
   const sendOrder = () => act(async () => {
-    const body = mode === "table" ? { items, idempotencyKey: crypto.randomUUID() } : { ...customer, address: customer.channel === "delivery" ? customer.address : null, items, idempotencyKey: crypto.randomUUID() };
+    const body = mode === "table" ? { items, idempotencyKey: crypto.randomUUID(), deviceId: device.current || deviceId() } : { ...customer, address: customer.channel === "delivery" ? customer.address : null, items, idempotencyKey: crypto.randomUUID() };
     const o = await request<{ number: number }>(`${api}/orders`, "POST", body);
     setDoneNumber(o.number); setCart([]); setSheet("done");
   });
@@ -474,9 +495,10 @@ export function PublicMenu({ mode, api, data, reload }: { mode: "table" | "deliv
   );
 
   if (tv && !welcomed) return (
-    <Welcome brand={brand} table={tv.table.number} initial={diner} theme={theme} onDone={(name) => {
-      setDiner(name);
-      if (name) localStorage.setItem(DINER_KEY, name); else localStorage.removeItem(DINER_KEY);
+    <Welcome brand={brand} table={tv.table.number} initial={diner} initialPhone={dinerPhone} theme={theme} onDone={async (name, phone) => {
+      await request(`${api}/diner`, "POST", { deviceId: device.current || deviceId(), name, phone });
+      setDiner(name); setDinerPhone(phone);
+      localStorage.setItem(DINER_KEY, name); localStorage.setItem(PHONE_KEY, phone);
       sessionStorage.setItem(`fro-welcome:${api}`, "1");
       setWelcomed(true);
     }} />

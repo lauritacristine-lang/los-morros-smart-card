@@ -261,6 +261,8 @@ export const tableGuests = pgTable(
     id: id(),
     tableId: uuid("table_id").notNull().references(() => diningTables.id, { onDelete: "cascade" }),
     deviceId: text("device_id").notNull(),
+    // Cliente que se identificó con nombre y celular al entrar a la mesa
+    customerId: uuid("customer_id").references(() => customers.id, { onDelete: "set null" }),
     createdAt: created(),
   },
   (t) => [uniqueIndex("table_guests_device").on(t.tableId, t.deviceId)],
